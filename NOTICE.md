@@ -20,7 +20,7 @@ is in the file [LICENSE](LICENSE).
 
 Fred de Borst decides whether future versions of the GNU Affero General
 Public License can be used. This role passes to the stewarding
-association once the licence agreement with it is signed.
+association (ECO-Beverwijk) once the licence agreement with it is signed.
 
 ## Additional term (AGPL-3.0, section 7(b))
 
