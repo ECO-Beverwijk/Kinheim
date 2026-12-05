@@ -38,7 +38,7 @@ Iedereen is welkom: bewoners, vrijwilligers, coöperaties, onderzoekers en bedri
 
 ## Licentie
 
-Kinheim valt onder de **GNU AGPL-3.0-only**, met aanvullende voorwaarden in [`NOTICE.md`](NOTICE.md). Iedereen mag de software gebruiken, aanpassen en er diensten mee aanbieden, ook commercieel. Wie de software aanpast en verspreidt of als dienst aanbiedt, deelt de broncode onder dezelfde voorwaarden.
+Kinheim valt onder de **GNU AGPL-3.0-only**, met aanvullende voorwaarden in [`NOTICE.md`](NOTICE.md). Iedereen mag de software gebruiken, aanpassen en er diensten mee aanbieden, ook commercieel. Wie de software aanpast en verspreidt of als dienst aanbiedt, of adapters ontwikkelt, deelt de broncode onder dezelfde voorwaarden.
 
 De naam "Kinheim" valt onder het merkbeleid in [`TRADEMARKS.md`](TRADEMARKS.md).
 
