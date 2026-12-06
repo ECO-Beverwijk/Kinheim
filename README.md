@@ -46,7 +46,7 @@ Iedereen is welkom: bewoners, vrijwilligers, coöperaties, onderzoekers en bedri
 
 Copyright (C) 2026 Fred de Borst en bijdragers.
 
-Kinheim valt onder de **GNU Affero General Public License, versie 3 (AGPL-3.0-only)**. De volledige tekst staat in [`LICENSE`](LICENSE). [`NOTICE.md`](NOTICE.md) bevat de aanvullende voorwaarden (naamsvermelding en namen), wie rechthebbende is en wie beslist over latere versies van de AGPL. Deze samenvatting is niet juridisch bindend; bij verschil gelden `LICENSE` en `NOTICE.md`.
+Kinheim valt onder de **GNU Affero General Public License, versie 3 (AGPL-3.0-only)**. De volledige tekst staat in [`LICENSE.md`](LICENSE.md). [`NOTICE.md`](NOTICE.md) bevat de aanvullende voorwaarden (naamsvermelding en namen), wie rechthebbende is en wie beslist over latere versies van de AGPL. Deze samenvatting is niet juridisch bindend; bij verschil gelden `LICENSE` en `NOTICE.md`.
 
 In het kort:
 
