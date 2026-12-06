@@ -1,4 +1,4 @@
-# Kinheim *(werknaam)*
+# README - Kinheim *(werknaam)*
 
 **Open-source virtual power plant voor coöperatieve energiegemeenschappen**
 
