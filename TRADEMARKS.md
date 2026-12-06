@@ -3,7 +3,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
 -->
 
-# Naam- en merkbeleid
+# TRADEMARKS - Naam- en merkbeleid
 
 De code van dit project is vrij. De naam is dat niet. De code mag iedereen gebruiken, aanpassen en verspreiden onder de GNU AGPL-3.0-only (zie [`LICENSE`](LICENSE) en [`NOTICE.md`](NOTICE.md)). De naam beschermen we, zodat bewoners en coöperaties kunnen vertrouwen dat iets wat onze naam draagt ook echt dit project is: open, controleerbaar en volgens de uitgangspunten in de [`README`](README.md).
 
