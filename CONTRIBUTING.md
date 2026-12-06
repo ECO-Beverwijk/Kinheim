@@ -3,7 +3,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
 -->
 
-# Bijdragen aan Kinheim *(werknaam)*
+# CONTRIBUTING - Bijdragen aan Kinheim *(werknaam)*
 
 Fijn dat je wilt meedoen. Iedereen is welkom: bewoners, vrijwilligers, coöperaties, onderzoekers en bedrijven. Dit bestand legt uit hoe je bijdraagt, onder welke voorwaarden, en hoe je met de naam van het project omgaat.
 
