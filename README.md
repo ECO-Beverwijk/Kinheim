@@ -4,7 +4,7 @@
 
 Kinheim helpt bewoners om samen hun energie te meten, te delen en slim te sturen. Wat de gemeenschap zelf opwekt, komt eerst ten goede aan de gemeenschap. Het project is begonnen in Beverwijk, samen met de Coöperatieve vereniging Energiecoöperatie Beverwijk (ECO Beverwijk).
 
-> **Over de naam.** "Kinheim" is een voorlopige werknaam. De naam "VPP De Afstemming" wordt serieus overwogen. Een naamswijziging verandert niets aan de licentie of aan rechten die je al hebt. Zie [Naam en merk](#naam-en-merk).
+> **Over de naam.** "Kinheim" is een voorlopige werknaam. De naam "VPP De Afstemming" wordt serieus overwogen. Een naamswijziging verandert niets aan de licentie of aan rechten die je al hebt. Zie [TRADEMAKRS.md](#TRADEMAKRS.md).
 
 > Het paneel is van jou, het algoritme ook.
 
