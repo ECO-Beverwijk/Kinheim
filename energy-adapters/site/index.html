@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energy adapters · send your meter readings to ECO-Kinheim</title>
+<meta name="description" content="Ready-to-use adapters that read your smart meter and publish the readings to the ECO-Kinheim energy community. Node-RED, ESP32 (ESPHome) and Python.">
+<style>
+  :root { --ink:#1f2328; --quiet:#59636e; --line:#d1d9e0; --accent:#0969da; --bg:#f6f8fa; }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); margin: 0; }
+  header { background: var(--bg); border-bottom: 1px solid var(--line); }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 20px; }
+  header .wrap { padding-top: 40px; padding-bottom: 32px; }
+  h1 { font-size: 2rem; margin: 0 0 8px; }
+  h2 { font-size: 1.35rem; margin: 48px 0 8px; }
+  h3 { font-size: 1.05rem; margin: 0 0 4px; }
+  p { margin: 6px 0 12px; }
+  .lead { font-size: 1.15rem; color: var(--quiet); max-width: 680px; }
+  .note { color: var(--quiet); font-size: .92rem; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; font-size: .95rem; }
+  .flow span { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; }
+  .flow b { color: var(--quiet); font-weight: 400; }
+  .choose { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 16px; }
+  .choice { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .choice .tag { font-size: .8rem; color: var(--quiet); text-transform: uppercase; letter-spacing: .04em; }
+  .choice a.go { display: inline-block; margin-top: 8px; font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: .95rem; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: .85rem; color: var(--quiet); font-weight: 600; }
+  a { color: var(--accent); }
+  a.dl { display: inline-block; white-space: nowrap; padding: 6px 12px; border-radius: 8px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; font-size: .9rem; }
+  a.dl.secondary { background: var(--bg); color: var(--accent); border: 1px solid var(--line); }
+  ol li { margin: 6px 0; }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: .9em; }
+  footer { border-top: 1px solid var(--line); margin-top: 56px; padding: 24px 0 40px; color: var(--quiet); font-size: .9rem; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Send your meter readings to ECO-Kinheim</h1>
+    <p class="lead">Small, ready-to-use adapters that read your smart meter every 5 minutes and publish the readings to the energy community. Pick what you already have at home; you only download what you need.</p>
+    <div class="flow"><span>your meter</span><b>→</b><span>adapter</span><b>→</b><span>ECO-Kinheim</span></div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <h2>1. What do you have at home?</h2>
+  <div class="choose">
+    <div class="choice">
+      <div class="tag">Node-RED</div>
+      <h3>Node-RED is already running</h3>
+      <p>On a Raspberry Pi, a server, or as a Home Assistant add-on. Import one file, fill in a settings page.</p>
+      <a class="go" href="#node-red">Node-RED downloads ↓</a>
+    </div>
+    <div class="choice">
+      <div class="tag">ESP32 module</div>
+      <h3>Nothing runs yet</h3>
+      <p>A small ESP32 module (about €5) on the meter or next to a HomeWizard. Flash it once, set it up from your phone.</p>
+      <a class="go" href="#esp32">ESP32 instructions ↓</a>
+    </div>
+    <div class="choice">
+      <div class="tag">Python</div>
+      <h3>A Pi or server, no Node-RED</h3>
+      <p>Also a Pi Zero W. Install a small program once; choose your meter and fill in the rest on its own web page.</p>
+      <a class="go" href="#python">Python instructions ↓</a>
+    </div>
+  </div>
+
+  <h2 id="node-red">2. Node-RED: download the file for your meter</h2>
+  <p>Each file holds only that adapter, the settings page and the broker connection.</p>
+  <table>
+    <thead><tr><th>Your meter connection</th><th>What you need</th><th></th></tr></thead>
+    <tbody>
+      <tr><td><b>YouLess</b> dongle (LS120) on the P1 port</td><td>The YouLess's address on your network</td>
+          <td><a class="dl" href="nodered/youless-http-to-mqtt-kinheimv0.json" download>Download</a></td></tr>
+      <tr><td><b>HomeWizard</b> Wi-Fi P1 meter</td><td>Its address; local API switched on in the HomeWizard app</td>
+          <td><a class="dl" href="nodered/homewizard-http-to-mqtt-kinheimv0.json" download>Download</a></td></tr>
+      <tr><td><b>P1 USB cable</b> to the Node-RED machine (or a P1 network dongle)</td><td><code>node-red-node-serialport</code> installed</td>
+          <td><a class="dl" href="nodered/p1-serial-to-mqtt-kinheimv0.json" download>Download</a></td></tr>
+      <tr><td>Meter already in <b>Home Assistant</b></td><td>The Home Assistant nodes in Node-RED; your P1 entity names</td>
+          <td><a class="dl" href="nodered/homeassistant-ws-to-mqtt-kinheimv0.json" download>Download</a></td></tr>
+    </tbody>
+  </table>
+  <p>Want a combination, the MeterReading JSON output, or your site ID filled in already? Use the
+     <a href="nodered/composer.html"><b>composer</b></a>: tick what you need and download one file.</p>
+
+  <h3 style="margin-top:24px">After downloading</h3>
+  <ol>
+    <li>In Node-RED: menu (☰) → <b>Import</b> → <i>select a file to import</i> → <b>Import</b>. If it says some nodes already exist, choose <b>Replace</b>.</li>
+    <li>Click <b>Deploy</b>.</li>
+    <li>Open <code>http://&lt;your-node-red&gt;:1880/energy-adapters</code>.</li>
+    <li>Fill in the <b>MQTT broker</b> (host, username, password) you received from ECO-Kinheim, your <b>site ID</b>, the <b>meter ID</b> and, for YouLess and HomeWizard, the device's address. <b>Save</b>.</li>
+    <li>Within 5 minutes the adapter's node turns green and the first reading is sent.</li>
+  </ol>
+  <p class="note">Nothing is sent until a site ID is filled in. Two one-time settings keep the page safe and the values saved after a restart; see the <a href="docs/nodered/README.html#settings-page">Node-RED README</a>.</p>
+
+  <h2 id="esp32">3. ESP32 module (ESPHome)</h2>
+  <table>
+    <thead><tr><th>Setup</th><th>Hardware</th><th></th></tr></thead>
+    <tbody>
+      <tr><td>Module <b>plugged into the P1 port</b></td><td>ESP32-C3 board + RJ12 cable</td>
+          <td><a class="dl secondary" href="docs/esphome/docs/p1-serial-to-mqtt-kinheimv0/README.html">Instructions</a></td></tr>
+      <tr><td>Module that reads an existing <b>HomeWizard</b> over Wi-Fi</td><td>Any ESP32 board, USB power</td>
+          <td><a class="dl secondary" href="docs/esphome/docs/homewizard-http-to-mqtt-kinheimv0/README.html">Instructions</a></td></tr>
+    </tbody>
+  </table>
+  <p><a class="dl" href="esphome/energy-adapters-esphome.zip" download>Download the ESPHome kit</a></p>
+  <p>Unzip it into Home Assistant's ESPHome folder and flash once from the ESPHome Device Builder (<a href="docs/esphome/FLASHING.html">step by step</a>). The module then opens a Wi-Fi hotspot to choose your network, and a small web page for the broker, site ID and meter ID. No passwords in the firmware.</p>
+
+  <h2 id="python">4. Python</h2>
+  <p>For a Raspberry Pi (also a Pi Zero W), a server or a Docker host. Install once, start it, and open its settings page <code>http://&lt;pi&gt;:8080</code>. Choose how the meter is connected, and fill in the broker, password, site ID and meter ID there.</p>
+  <table>
+    <thead><tr><th>Meter connection</th><th>Hardware</th><th></th></tr></thead>
+    <tbody>
+      <tr><td><b>HTTP dongle</b>: HomeWizard (found automatically) or YouLess</td><td>none, only the network</td>
+          <td><a class="dl secondary" href="docs/python/docs/homewizard-http-to-mqtt-kinheimv0/README.html">HomeWizard</a> <a class="dl secondary" href="docs/python/docs/youless-http-to-mqtt-kinheimv0/README.html">YouLess</a></td></tr>
+      <tr><td><b>P1 USB cable</b> from the meter to the Pi</td><td>P1 USB cable</td>
+          <td><a class="dl secondary" href="docs/python/docs/p1-serial-to-mqtt-kinheimv0/README.html">Instructions</a></td></tr>
+      <tr><td><b>Serial cable</b> on the Pi's GPIO pins</td><td>RJ12 cable + a transistor and three resistors</td>
+          <td><a class="dl secondary" href="docs/python/docs/p1-serial-to-mqtt-kinheimv0/README.html#3-serial-cable-on-the-gpio-pins">Instructions</a></td></tr>
+    </tbody>
+  </table>
+  <p><a class="dl" href="python/energy-adapters-python.zip" download>Download the Python package</a>
+     &nbsp;then follow the <a href="docs/python/README.html#quick-start-on-a-raspberry-pi-zero-w">quick start</a>.</p>
+
+  <h2>How it works</h2>
+  <p>Every adapter has a <b>reader</b> that knows your meter and a <b>writer</b> that knows where the readings go. They talk through one shared format, so all adapters send exactly the same message, whether they run in Node-RED, on an ESP32 or in Python. Every 5 minutes (at :00, :05, …) one reading is sent; if the meter cannot be read, nothing is sent rather than an old or empty value.</p>
+
+
+</main>
+<footer><div class="wrap">Energy adapters for the ECO-Kinheim energy community · test version</div></footer>
+</body>
+</html>

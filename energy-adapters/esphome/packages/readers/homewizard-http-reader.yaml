@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# ============================================================
+# homewizard-http-reader · HomeWizard Wi-Fi P1 meter over Wi-Fi
+# ------------------------------------------------------------
+# Polls the HomeWizard local API v1 (http://<address>/api/v1/data)
+# every few seconds. The address is a setting on the settings page.
+#
+# ALL knowledge about the HomeWizard API lives here. This file only
+# WRITES the contract globals (contract.yaml).
+#
+# The local API must be enabled in the HomeWizard Energy app.
+# ============================================================
+
+substitutions:
+  hw_poll_interval: 10s
+
+http_request:
+  timeout: 5s
+  verify_ssl: false        # the local API v1 is plain HTTP
+
+text:
+  - platform: template
+    id: set_hw_address
+    name: "HomeWizard address (IP or hostname)"
+    icon: mdi:ip-network
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 64
+    initial_value: ""
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 7
+
+interval:
+  - interval: ${hw_poll_interval}
+    then:
+      - if:
+          condition:
+            lambda: return !id(set_hw_address).state.empty();
+          then:
+            - http_request.get:
+                url: !lambda return "http://" + id(set_hw_address).state + "/api/v1/data";
+                capture_response: true
+                max_response_buffer_size: 2kB
+                on_response:
+                  then:
+                    - lambda: |-
+                        if (response->status_code != 200) {
+                          ESP_LOGW("homewizard", "HTTP status %d", response->status_code);
+                          return;
+                        }
+                        double it1 = NAN, it2 = NAN, et1 = NAN, et2 = NAN, pw = NAN, gas = NAN;
+
+                        // Read a number field; NAN if missing or not a number.
+                        auto num = [](JsonObject root, const char *key) -> double {
+                          JsonVariant v = root[key];
+                          return v.is<double>() ? v.as<double>() : NAN;
+                        };
+
+                        const bool parsed = json::parse_json(body, [&](JsonObject root) -> bool {
+                          it1 = num(root, "total_power_import_t1_kwh");
+                          it2 = num(root, "total_power_import_t2_kwh");
+                          et1 = num(root, "total_power_export_t1_kwh");
+                          et2 = num(root, "total_power_export_t2_kwh");
+                          pw  = num(root, "active_power_w");    // signed: negative = export
+                          gas = num(root, "total_gas_m3");
+                          return true;
+                        });
+
+                        if (!parsed || !kh::valid_reading(it1) || !kh::valid_reading(it2) ||
+                            !kh::valid_reading(et1) || !kh::valid_reading(et2)) {
+                          ESP_LOGW("homewizard", "Response without valid meter readings, skipped");
+                          return;
+                        }
+
+                        // Write the contract.
+                        id(mr_import_t1_kwh) = it1;
+                        id(mr_import_t2_kwh) = it2;
+                        id(mr_export_t1_kwh) = et1;
+                        id(mr_export_t2_kwh) = et2;
+                        id(mr_power_import_w) = std::isnan(pw) ? NAN : std::max(pw, 0.0);
+                        id(mr_power_export_w) = std::isnan(pw) ? NAN : std::max(-pw, 0.0);
+                        id(mr_gas_m3) = gas;
+                        id(mr_source) = "homewizard-http";
+                        id(mr_updated_ms) = millis();
+                on_error:
+                  then:
+                    - logger.log:
+                        level: WARN
+                        tag: homewizard
+                        format: "HomeWizard not reachable - check the address (fixed IP?)"

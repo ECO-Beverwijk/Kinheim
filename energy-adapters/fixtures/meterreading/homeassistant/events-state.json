@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "siteId": "demo0001",
+  "meterId": "mtr01",
+  "source": "homeassistant-ws",
+  "energyImportKWh": 5801.567,
+  "energyExportKWh": 1717,
+  "energyImportT1KWh": 3012.456,
+  "energyImportT2KWh": 2789.111,
+  "energyExportT1KWh": 512.7,
+  "energyExportT2KWh": 1204.3,
+  "powerImportW": 412,
+  "powerExportW": 0,
+  "extra": {
+    "gasM3": 1532.12
+  }
+}

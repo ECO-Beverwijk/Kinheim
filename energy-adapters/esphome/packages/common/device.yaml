@@ -1,0 +1,288 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# ============================================================
+# device.yaml · shared base for every ESPHome energy adapter
+# ------------------------------------------------------------
+# - ESP32 with ESP-IDF (needed for TLS to HiveMQ Cloud)
+# - Wi-Fi set up through a hotspot + captive portal (no Wi-Fi password
+#   in the firmware)
+# - Settings page (web_server) where the user enters the MQTT broker,
+#   username, password, site ID and meter ID. They are stored in flash.
+# - MQTT is configured from those settings at boot. After a settings
+#   change the user presses "Save and restart".
+#
+# Only three device-protection keys are fixed when flashing (in
+# secrets.yaml): the settings-page login, the setup hotspot password and
+# the OTA update password. See esphome/FLASHING.md.
+# ============================================================
+
+substitutions:
+  device_name: kinheim-meter
+  friendly_name: Kinheim meter
+  board: esp32-c3-devkitm-1
+  setup_ssid: Kinheim meter setup
+  # Folder that holds packages/, relative to the file you compile.
+  # ".." when compiling esphome/adapters/*.yaml directly; e.g.
+  # "energy-adapters" for a module file in Home Assistant (see FLASHING.md).
+  kinheim_root: ".."
+  # "true" adds the last part of the MAC address to the device name, so one
+  # YAML file can be flashed to many modules. Keep "false" (one YAML per
+  # module, each with its own device_name) if you update the modules from
+  # the ESPHome dashboard.
+  mac_suffix: "false"
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  # The device name is also the MQTT client ID, so it must be unique per module.
+  name_add_mac_suffix: ${mac_suffix}
+  includes:
+    # Relative to the folder of the file you compile (see kinheim_root).
+    - ${kinheim_root}/packages/common/kinheim.h
+  on_boot:
+    # Runs after all components (and the saved settings) are ready.
+    priority: -100
+    then:
+      - lambda: |-
+          // Show the saved password as masked, never as plain text.
+          id(set_mqtt_password).publish_state(id(mqtt_password_store).empty() ? "" : "********");
+
+          const std::string host = id(set_broker_host).state;
+          if (host.empty()) {
+            id(kh_status).publish_state("Not configured: enter the MQTT settings and press Save and restart");
+            return;
+          }
+          // Hand the saved settings to the MQTT client before it connects.
+          id(mqtt_client).set_broker_address(host);
+          id(mqtt_client).set_broker_port((uint16_t) id(set_broker_port).state);
+          id(mqtt_client).set_username(id(set_mqtt_username).state);
+          id(mqtt_client).set_password(id(mqtt_password_store));
+          id(mqtt_client).set_client_id(App.get_name());
+          id(kh_status).publish_state("Connecting to " + host);
+      - if:
+          condition:
+            lambda: return !id(set_broker_host).state.empty();
+          then:
+            - mqtt.enable:
+
+esp32:
+  board: ${board}
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+# ---------------- Wi-Fi: set up through the captive portal ----------------
+# No network in the firmware. On first start (or when the saved network
+# is unreachable for 1 minute) the module opens the hotspot below; connect
+# to it with a phone and choose the Wi-Fi network on the page that opens.
+wifi:
+  ap:
+    ssid: ${setup_ssid}
+    password: !secret setup_ap_password
+    ap_timeout: 1min
+  # Do not reboot while waiting for Wi-Fi: the user may be on the setup page.
+  reboot_timeout: 0s
+
+captive_portal:
+
+# ---------------- Settings page ----------------
+web_server:
+  port: 80
+  version: 3
+  auth:
+    type: digest          # password is never sent in readable form
+    username: admin
+    password: !secret web_password
+  sorting_groups:
+    - id: grp_settings
+      name: "1. Settings"
+      sorting_weight: 10
+    - id: grp_reading
+      name: "2. Latest reading"
+      sorting_weight: 20
+    - id: grp_status
+      name: "3. Status"
+      sorting_weight: 30
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Amsterdam
+
+# ---------------- MQTT: configured at boot from the settings ----------------
+mqtt:
+  id: mqtt_client
+  # Placeholder; the real broker comes from the settings page (see on_boot).
+  broker: not-configured.invalid
+  port: 8883
+  enable_on_boot: false
+  # TLS with the ESP32's built-in certificate bundle (HiveMQ Cloud and
+  # most public brokers). Set tls to false for a plain broker on port 1883.
+  tls: true
+  # Publish nothing automatically: no entity states, no discovery, no logs,
+  # and no command topics. Only the writers publish, on purpose. This keeps
+  # the settings off the broker, and nobody can change them (or press
+  # "Factory reset") through MQTT.
+  topic_prefix: null
+  discovery: false
+  log_topic: null
+  birth_message:
+  will_message:
+  on_connect:
+    - lambda: id(kh_status).publish_state("MQTT connected");
+  on_disconnect:
+    - lambda: id(kh_status).publish_state("MQTT disconnected, retrying");
+
+# ---------------- Stored settings ----------------
+globals:
+  # The MQTT password lives here, not in the text field, so it can never
+  # be read back from the page. Stored in flash.
+  - id: mqtt_password_store
+    type: std::string
+    restore_value: true
+    max_restore_data_length: 128
+    initial_value: '""'
+
+text:
+  - platform: template
+    id: set_broker_host
+    name: "MQTT broker host"
+    icon: mdi:server-network
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 100
+    initial_value: ""
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 1
+
+  - platform: template
+    id: set_mqtt_username
+    name: "MQTT username"
+    icon: mdi:account
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 64
+    initial_value: ""
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 3
+
+  # Write-only: a new password is moved to mqtt_password_store and the
+  # field then shows "********".
+  - platform: template
+    id: set_mqtt_password
+    name: "MQTT password"
+    icon: mdi:key
+    mode: password
+    optimistic: true
+    max_length: 128
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 4
+    on_value:
+      - lambda: |-
+          if (x == "********") return;          // our own mask, not a new password
+          id(mqtt_password_store) = x;          // empty = no password
+          id(set_mqtt_password).publish_state(x.empty() ? "" : "********");
+
+  - platform: template
+    id: set_site_id
+    name: "Site ID"
+    icon: mdi:home-lightning-bolt
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 32
+    initial_value: ""
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 5
+
+  - platform: template
+    id: set_meter_id
+    name: "Meter ID"
+    icon: mdi:meter-electric
+    mode: text
+    optimistic: true
+    restore_value: true
+    max_length: 32
+    initial_value: "mtr01"
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 6
+
+number:
+  - platform: template
+    id: set_broker_port
+    name: "MQTT broker port"
+    icon: mdi:numeric
+    mode: box
+    min_value: 1
+    max_value: 65535
+    step: 1
+    optimistic: true
+    restore_value: true
+    initial_value: 8883
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 2
+
+button:
+  - platform: restart
+    name: "Save and restart"
+    icon: mdi:content-save
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 90
+  - platform: factory_reset
+    name: "Factory reset (erases Wi-Fi and all settings)"
+    web_server:
+      sorting_group_id: grp_status
+      sorting_weight: 90
+
+# ---------------- Status ----------------
+text_sensor:
+  - platform: template
+    id: kh_status
+    name: "Status"
+    icon: mdi:information-outline
+    web_server:
+      sorting_group_id: grp_status
+      sorting_weight: 1
+  - platform: template
+    id: kh_last_publish
+    name: "Last published"
+    icon: mdi:send-check
+    web_server:
+      sorting_group_id: grp_status
+      sorting_weight: 2
+  - platform: wifi_info
+    ip_address:
+      name: "IP address"
+      web_server:
+        sorting_group_id: grp_status
+        sorting_weight: 5
+
+sensor:
+  - platform: wifi_signal
+    name: "Wi-Fi signal"
+    update_interval: 60s
+    web_server:
+      sorting_group_id: grp_status
+      sorting_weight: 6
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+    web_server:
+      sorting_group_id: grp_status
+      sorting_weight: 7

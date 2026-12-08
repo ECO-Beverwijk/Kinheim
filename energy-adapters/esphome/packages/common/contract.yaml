@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# ============================================================
+# contract.yaml · MeterReading in ESPHome
+# ------------------------------------------------------------
+# The same contract as in contracts/meterreading/v1.schema.json, held in
+# global variables. Readers WRITE these; writers only READ them. A reader
+# and a writer never refer to each other.
+#
+# All energy values are double (not float): a float loses the last
+# decimal of meter readings above about 100,000 kWh.
+#
+#   mr_import_t1_kwh / mr_import_t2_kwh   import per tariff   [kWh]
+#   mr_export_t1_kwh / mr_export_t2_kwh   export per tariff   [kWh]
+#   mr_power_import_w / mr_power_export_w current power       [W]
+#   mr_gas_m3                             gas meter reading   [m³]
+#   mr_updated_ms                         millis() of the last valid reading
+#   mr_source                             name of the reader
+#
+# NAN = unknown. A writer sends nothing unless the four tariff values
+# are valid and mr_updated_ms is recent.
+# ============================================================
+
+globals:
+  - id: mr_import_t1_kwh
+    type: double
+    initial_value: 'NAN'
+  - id: mr_import_t2_kwh
+    type: double
+    initial_value: 'NAN'
+  - id: mr_export_t1_kwh
+    type: double
+    initial_value: 'NAN'
+  - id: mr_export_t2_kwh
+    type: double
+    initial_value: 'NAN'
+  - id: mr_power_import_w
+    type: double
+    initial_value: 'NAN'
+  - id: mr_power_export_w
+    type: double
+    initial_value: 'NAN'
+  - id: mr_gas_m3
+    type: double
+    initial_value: 'NAN'
+  - id: mr_updated_ms
+    type: uint32_t
+    initial_value: '0'
+  - id: mr_source
+    type: std::string
+    initial_value: '""'
+
+# Show the latest values on the settings page, so the user can compare
+# them with the meter. Display only; writers use the globals above.
+sensor:
+  - platform: template
+    name: "Import tariff 1 (low)"
+    unit_of_measurement: kWh
+    accuracy_decimals: 3
+    update_interval: 10s
+    lambda: return id(mr_import_t1_kwh);
+    web_server:
+      sorting_group_id: grp_reading
+      sorting_weight: 1
+  - platform: template
+    name: "Import tariff 2 (normal)"
+    unit_of_measurement: kWh
+    accuracy_decimals: 3
+    update_interval: 10s
+    lambda: return id(mr_import_t2_kwh);
+    web_server:
+      sorting_group_id: grp_reading
+      sorting_weight: 2
+  - platform: template
+    name: "Export tariff 1 (low)"
+    unit_of_measurement: kWh
+    accuracy_decimals: 3
+    update_interval: 10s
+    lambda: return id(mr_export_t1_kwh);
+    web_server:
+      sorting_group_id: grp_reading
+      sorting_weight: 3
+  - platform: template
+    name: "Export tariff 2 (normal)"
+    unit_of_measurement: kWh
+    accuracy_decimals: 3
+    update_interval: 10s
+    lambda: return id(mr_export_t2_kwh);
+    web_server:
+      sorting_group_id: grp_reading
+      sorting_weight: 4
+  - platform: template
+    name: "Power import"
+    unit_of_measurement: W
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: return id(mr_power_import_w);
+    web_server:
+      sorting_group_id: grp_reading
+      sorting_weight: 5
+  - platform: template
+    name: "Power export"
+    unit_of_measurement: W
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: return id(mr_power_export_w);
+    web_server:
+      sorting_group_id: grp_reading
+      sorting_weight: 6
+  - platform: template
+    name: "Age of latest reading"
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: |-
+      if (id(mr_updated_ms) == 0) return NAN;
+      return (millis() - id(mr_updated_ms)) / 1000.0;
+    web_server:
+      sorting_group_id: grp_reading
+      sorting_weight: 7

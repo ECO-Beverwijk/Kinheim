@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# Energy adapter (Python) - minimal config. Everything else is filled in on
+# the settings page: http://<pi>:8080  (user "admin", password = WEB_PASSWORD)
+#
+#   - meter connection: HTTP dongle (HomeWizard / YouLess), P1 USB cable,
+#     or serial cable on the Pi's GPIO pins
+#   - MQTT broker, username, password
+#   - site ID, meter ID, serial port, which writers are on
+#
+# NO SECRETS IN THIS FILE. The page's login password comes from the
+# environment variable WEB_PASSWORD (systemd EnvironmentFile or Docker .env).
+
+web:
+  enabled: true
+  port: 8080
+  username: admin
+  password_env: WEB_PASSWORD
+  # settings_file: /var/lib/energy-adapters/kinheim/settings.json   # default: systemd StateDirectory
+
+mqtt:
+  host: ""               # filled in on the settings page (ECO-Kinheim participants: see your welcome mail)
+  port: 8883
+  tls: true
+
+writers:
+  - type: mqtt-kinheimv0
+    enabled: true          # nothing is sent until a site ID is set on the page
+    topic: energy
+    qos: 2
+  - type: mqtt-json
+    enabled: false
+    prefix: energy-v1
+    qos: 1

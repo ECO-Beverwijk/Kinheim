@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "MeterReading.schema.json",
+  "title": "MeterReading",
+  "description": "Contract tussen readers en writers voor elektriciteitsmeters. Versie 1. Nieuwe optionele velden verhogen de versie niet.",
+  "type": "object",
+  "required": ["schemaVersion", "meterId", "source", "timestamp", "energyImportKWh", "energyExportKWh"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1, "description": "Versie van dit contract." },
+    "siteId": { "type": "string", "minLength": 1, "description": "Locatie of aansluiting waar de meter hangt, bijv. demo0001. Optioneel." },
+    "meterId": { "type": "string", "minLength": 1, "description": "Stabiel en uniek per fysiek meetpunt (binnen een site)." },
+    "source": { "type": "string", "minLength": 1, "description": "Naam van de reader, bijv. youless-http." },
+    "timestamp": { "type": "string", "format": "date-time", "description": "ISO 8601 met tijdzone; moment van de meting." },
+    "energyImportKWh": { "type": "number", "minimum": 0, "description": "Cumulatieve tellerstand verbruik, alle tarieven samen." },
+    "energyExportKWh": { "type": "number", "minimum": 0, "description": "Cumulatieve tellerstand teruglevering, alle tarieven samen." },
+    "energyImportT1KWh": { "type": "number", "minimum": 0, "description": "Tellerstand verbruik tarief 1 (laag/dal)." },
+    "energyImportT2KWh": { "type": "number", "minimum": 0, "description": "Tellerstand verbruik tarief 2 (normaal/hoog)." },
+    "energyExportT1KWh": { "type": "number", "minimum": 0, "description": "Tellerstand teruglevering tarief 1 (laag/dal)." },
+    "energyExportT2KWh": { "type": "number", "minimum": 0, "description": "Tellerstand teruglevering tarief 2 (normaal/hoog)." },
+    "powerImportW": { "type": "number", "minimum": 0, "description": "Actueel vermogen afname van het net." },
+    "powerExportW": { "type": "number", "minimum": 0, "description": "Actueel vermogen teruglevering aan het net." },
+    "phases": { "type": "object", "description": "Waarden per fase (L1, L2, L3), alleen als de bron ze levert." },
+    "extra": { "type": "object", "description": "Bronspecifieke waarden die (nog) niet in het contract passen, bijv. gasM3." }
+  },
+  "additionalProperties": false
+}

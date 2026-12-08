@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# Module file for Home Assistant's ESPHome Device Builder.
+# Copy to /config/esphome/ (next to the energy-adapters/ folder) and rename.
+# Secrets: Wi-Fi and MQTT are entered on the module's web page after flashing.
+substitutions:
+  device_name: kinheim-p1-demo0004     # unique per module; also the MQTT client ID
+  kinheim_root: energy-adapters        # folder with the repository's esphome/ content
+  # board: esp32-c3-devkitm-1
+  # p1_rx_pin: GPIO7
+
+packages:
+  adapter: !include energy-adapters/adapters/p1-serial-to-mqtt-kinheimv0.yaml

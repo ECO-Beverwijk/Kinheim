@@ -1,0 +1,16 @@
+{
+  "name": "energy-adapters",
+  "license": "AGPL-3.0-only",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reader/writer adapters for community energy metering (Node-RED first).",
+  "scripts": {
+    "build": "python3 nodered/build.py",
+    "test": "node --test nodered/test/*.test.js",
+    "test:esphome": "g++ -std=c++17 -Wall -Wextra -I esphome/packages/common esphome/test/kinheim_test.cpp -o esphome/test/kinheim_test && ./esphome/test/kinheim_test fixtures",
+    "test:fixtures": "python3 scripts/validate_fixtures.py"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
