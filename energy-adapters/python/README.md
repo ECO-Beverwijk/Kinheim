@@ -18,10 +18,10 @@ You choose the connection on the settings page; nothing has to be decided at ins
 # 1. Download and install (Raspberry Pi OS Lite, Bookworm; Python 3 is already there)
 sudo apt install -y python3-venv unzip
 sudo useradd --system --groups dialout energy
-cd /tmp && wget -O kinheim.zip https://github.com/ECO-Beverwijk/Kinheim/archive/refs/heads/main.zip
-unzip -oq kinheim.zip && ln -sfn "$(ls -d /tmp/[Kk]inheim-main)/energy-adapters/python" /tmp/energy-adapters
+cd /tmp && wget https://eco-beverwijk.github.io/kinheim/energy-adapters/python/energy-adapters-python.zip
+unzip -o energy-adapters-python.zip            # creates /tmp/energy-adapters
 sudo python3 -m venv /opt/energy-adapters/venv
-sudo /opt/energy-adapters/venv/bin/pip install "/tmp/energy-adapters[discovery]"
+sudo /opt/energy-adapters/venv/bin/pip install "$(ls /tmp/energy-adapters/energy_adapters-*.whl)[discovery]"
 
 # 2. Minimal config + the settings page's login password
 sudo mkdir -p /etc/energy-adapters
@@ -41,7 +41,7 @@ sudo systemctl enable --now energy-adapter@kinheim
    - **site ID** and **meter ID**.
 5. *Save*. The adapter restarts with the new settings; *Status* at the top shows what it is doing and the last reading.
 
-The zip is the whole Kinheim repository; the adapter is in `energy-adapters/python/`, with the config examples and the systemd and Docker files next to it. From a git clone it is the same: `pip install "<clone>/energy-adapters/python[discovery]"`.
+The zip holds the program (a `.whl` file), the config examples and the systemd and Docker files. You can also install from a clone of Kinheim: `pip install "<clone>/energy-adapters/python[discovery]"`, with the files under `<clone>/energy-adapters/python/`.
 
 The Docker files build from source, so they need a clone of the repository.
 

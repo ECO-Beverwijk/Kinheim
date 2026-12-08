@@ -2,10 +2,14 @@
 # SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
 # See NOTICE.md for additional terms.
 """
-Builds the public website in _site/ from this (private) repository.
+Builds the energy-adapters website.
 
     pip install markdown build
-    python3 site/build.py            # after: python3 nodered/build.py
+    python3 site/build.py [OUT_DIR]  # after: python3 nodered/build.py; default OUT_DIR: _site
+
+In Kinheim the root Pages workflow runs it with OUT_DIR=_site/energy-adapters, so the
+site lives at https://eco-beverwijk.github.io/kinheim/energy-adapters/. All links are
+relative, so the site works under any path.
 
 The site stands on its own: visitors never need access to the repository.
 
@@ -33,7 +37,7 @@ from pathlib import Path
 import markdown
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "_site"
+OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else ROOT / "_site"
 
 # User-facing READMEs that become pages on the site.
 PAGES = [
@@ -155,7 +159,7 @@ def main() -> None:
         render(src)
     build_esphome_zip()
     build_python_zip()
-    print(f"built {OUT.relative_to(ROOT)}: " + ", ".join(
+    print(f"built {OUT}: " + ", ".join(
         str(p.relative_to(OUT)) for p in sorted(OUT.rglob("*")) if p.is_file() and p.suffix in (".zip",)))
 
 

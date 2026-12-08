@@ -46,7 +46,7 @@ Install once, then choose the meter connection on its settings page `http://<pi>
 
 ## Project website
 
-`site/build.py` builds a one-page explainer with one-click downloads and the composer (`python3 nodered/build.py && pip install markdown build && python3 site/build.py`, output in `_site/`). It is not published yet; publishing it on GitHub Pages is a separate decision for the Kinheim repository.
+**https://eco-beverwijk.github.io/kinheim/energy-adapters/**: a one-page explainer with one-click downloads and the composer. It is built from `site/` by the Kinheim Pages workflow (`.github/workflows/pages.yml` in the repository root) on every push to `main`. Build it locally with `python3 nodered/build.py && pip install markdown build && python3 site/build.py`.
 
 ## How it works
 
