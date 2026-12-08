@@ -1,0 +1,3 @@
+# DSMR telegrams: the CRC covers the exact bytes, including \r\n line ends.
+# Never let git convert line endings in these files.
+fixtures/devices/dsmr/*.txt -text

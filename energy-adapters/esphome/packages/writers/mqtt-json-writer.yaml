@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# ============================================================
+# mqtt-json-writer · MeterReading as JSON over MQTT
+# ------------------------------------------------------------
+# The standard writer from the guidelines: publishes the contract as a
+# MeterReading (schemaVersion 1) on
+#   <prefix>/<siteId>/<meterId>/meterreading     (QoS 1, no retain)
+#
+# Off by default; switch "Publish MeterReading (energy-v1)" on the
+# settings page. Same rules as the kinheim-v0 writer for when nothing
+# is sent.
+# ============================================================
+
+substitutions:
+  interval_minutes: "5"
+  max_reading_age_s: "60"
+  meterreading_prefix: energy-v1
+  jitter_min_ms: "1000"
+  jitter_max_ms: "5000"
+
+globals:
+  - id: mrw_last_boundary
+    type: uint32_t
+    initial_value: '0'
+  - id: mrw_epoch
+    type: uint32_t
+    initial_value: '0'
+  - id: mrw_values
+    type: std::array<double, 7>
+    initial_value: '{NAN, NAN, NAN, NAN, NAN, NAN, NAN}'
+
+switch:
+  - platform: template
+    id: mrw_enabled
+    name: "Publish MeterReading (energy-v1)"
+    icon: mdi:send-outline
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 21
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          const auto now = id(sntp_time).utcnow();
+          const uint32_t b = kh::new_boundary(now.is_valid() ? (uint32_t) now.timestamp : 0,
+                                              ${interval_minutes}, id(mrw_last_boundary));
+          if (b == 0 || !id(mrw_enabled).state) return;
+          const bool complete = kh::valid_reading(id(mr_import_t1_kwh)) && kh::valid_reading(id(mr_import_t2_kwh)) &&
+                                kh::valid_reading(id(mr_export_t1_kwh)) && kh::valid_reading(id(mr_export_t2_kwh));
+          if (!complete || millis() - id(mr_updated_ms) > ${max_reading_age_s} * 1000UL ||
+              !id(mqtt_client).is_connected()) {
+            return;   // the kinheim-v0 writer reports the reason in Status
+          }
+          id(mrw_epoch) = b;
+          id(mrw_values) = {id(mr_import_t1_kwh), id(mr_import_t2_kwh), id(mr_export_t1_kwh), id(mr_export_t2_kwh),
+                            id(mr_power_import_w), id(mr_power_export_w), id(mr_gas_m3)};
+          id(mrw_publish).execute();
+
+script:
+  - id: mrw_publish
+    mode: single
+    then:
+      - delay: !lambda 'return ${jitter_min_ms} + random_uint32() % (${jitter_max_ms} - ${jitter_min_ms} + 1);'
+      - mqtt.publish_json:
+          topic: !lambda |-
+            std::string topic = "${meterreading_prefix}";
+            if (!id(set_site_id).state.empty()) topic += "/" + id(set_site_id).state;
+            return topic + "/" + id(set_meter_id).state + "/meterreading";
+          qos: 1
+          retain: false
+          payload: |-
+            const auto &v = id(mrw_values);
+            root["schemaVersion"] = 1;
+            if (!id(set_site_id).state.empty()) root["siteId"] = id(set_site_id).state;
+            root["meterId"] = id(set_meter_id).state;
+            root["source"] = id(mr_source);
+            root["timestamp"] = ESPTime::from_epoch_utc(id(mrw_epoch)).strftime("%Y-%m-%dT%H:%M:%SZ");
+            root["energyImportKWh"] = kh::round3(v[0] + v[1]);
+            root["energyExportKWh"] = kh::round3(v[2] + v[3]);
+            root["energyImportT1KWh"] = kh::round3(v[0]);
+            root["energyImportT2KWh"] = kh::round3(v[1]);
+            root["energyExportT1KWh"] = kh::round3(v[2]);
+            root["energyExportT2KWh"] = kh::round3(v[3]);
+            // Optional fields: left out when unknown (contract rule).
+            if (!std::isnan(v[4])) root["powerImportW"] = std::round(v[4]);
+            if (!std::isnan(v[5])) root["powerExportW"] = std::round(v[5]);
+            if (!std::isnan(v[6])) root["extra"]["gasM3"] = kh::round3(v[6]);

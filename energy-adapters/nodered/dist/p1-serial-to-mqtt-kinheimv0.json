@@ -1,0 +1,781 @@
+[
+    {
+        "id": "a1d0700000007001",
+        "type": "subflow",
+        "name": "p1-telegram-reader",
+        "info": "**Reader** · takes raw P1 data (DSMR telegrams) from a **serial in** or **tcp in** node, checks the CRC, and outputs one `MeterReading` (schemaVersion 1) per interval, using the meter's own clock.\n\n### Input\nRaw P1 data in pieces of any size (string or Buffer).\n\n### Outputs\n1. `MeterReading`, once per interval boundary (:00, :05, ...).\n2. Diagnostics: every telegram with all OBIS values (`msg.payload.objects`) and the raw text (`msg.telegram`).\n\n### Settings\n- **INTERVAL_MIN**: minutes between readings (default 5)\n- **TOLERANCE_S**: how far from the boundary a telegram may be (default 5; keep at least 5 for DSMR 4 meters that send every 10 s)\n- **SITE_ID** / **METER_ID**: identity of the metering point",
+        "category": "energy adapters",
+        "in": [
+            {
+                "x": 60,
+                "y": 80,
+                "wires": [
+                    {
+                        "id": "a1d0700000007010"
+                    }
+                ]
+            }
+        ],
+        "out": [
+            {
+                "x": 520,
+                "y": 60,
+                "wires": [
+                    {
+                        "id": "a1d0700000007010",
+                        "port": 0
+                    }
+                ]
+            },
+            {
+                "x": 520,
+                "y": 120,
+                "wires": [
+                    {
+                        "id": "a1d0700000007010",
+                        "port": 1
+                    }
+                ]
+            }
+        ],
+        "outputLabels": [
+            "MeterReading",
+            "diagnostics: every telegram"
+        ],
+        "env": [
+            {
+                "name": "ADAPTER_ID",
+                "type": "str",
+                "value": "",
+                "ui": {
+                    "label": {
+                        "en-US": "Adapter ID (settings page)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "str",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "INTERVAL_MIN",
+                "type": "num",
+                "value": "5",
+                "ui": {
+                    "label": {
+                        "en-US": "Interval (minutes)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "num",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "TOLERANCE_S",
+                "type": "num",
+                "value": "5",
+                "ui": {
+                    "label": {
+                        "en-US": "Tolerance around boundary (s)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "num",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "SITE_ID",
+                "type": "str",
+                "value": "",
+                "ui": {
+                    "label": {
+                        "en-US": "Site ID"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "str",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "METER_ID",
+                "type": "str",
+                "value": "mtr01",
+                "ui": {
+                    "label": {
+                        "en-US": "Meter ID"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "str",
+                            "env"
+                        ]
+                    }
+                }
+            }
+        ],
+        "meta": {
+            "module": "p1-telegram-reader",
+            "version": "1.0.0",
+            "desc": "DSMR P1 telegrams to MeterReading",
+            "license": ""
+        },
+        "color": "#C0DEED",
+        "icon": "font-awesome/fa-plug",
+        "status": {
+            "x": 520,
+            "y": 180,
+            "wires": [
+                {
+                    "id": "a1d0700000007040",
+                    "port": 0
+                }
+            ]
+        }
+    },
+    {
+        "id": "a1d0700000007010",
+        "type": "function",
+        "z": "a1d0700000007001",
+        "name": "1 · assemble, check CRC, parse, snapshot",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// Settings from the web page (shared by all readers)\n// ------------------------------------------------------------\n// build.py places this code in front of every reader. It lets a reader\n// use the values entered on the settings page\n// (http://<node-red>:1880/energy-adapters), and fall back to the\n// subflow setting when the page has no value.\n//\n// Saved settings live in global context under \"energyAdapters\":\n//   { broker: {...}, adapters: { <ADAPTER_ID>: { siteId, meterId, deviceUrl } },\n//     registry: { <ADAPTER_ID>: { reader, fields, lastSeen } } }\n//\n// ADAPTER_ID is a subflow setting that names this adapter instance, e.g.\n// \"youless-demo0001\". Copies of an adapter tab need their own ADAPTER_ID.\n// ============================================================\n\n// Value for this adapter: the settings page first, then the subflow setting.\nfunction adapterSetting(key, envName) {\n    const all = global.get('energyAdapters') || {};\n    const own = (all.adapters || {})[String(env.get('ADAPTER_ID') || '')] || {};\n    const fromPage = own[key];\n    if (fromPage !== undefined && fromPage !== null && String(fromPage).trim() !== '') {\n        return String(fromPage).trim();\n    }\n    return String(env.get(envName) || '').trim();\n}\n\n// Tell the settings page that this adapter exists and which fields it has.\n// Called on every run; writes at most once a minute.\nfunction registerAdapter(reader, fields) {\n    const id = String(env.get('ADAPTER_ID') || '').trim();\n    if (!id) return;\n    const all = global.get('energyAdapters') || {};\n    const registry = all.registry || {};\n    const now = Date.now();\n    const known = registry[id];\n    if (known && known.reader === reader && now - (known.lastSeen || 0) < 60000) return;\n    registry[id] = {\n        reader: reader,\n        fields: fields,\n        lastSeen: now,\n        defaults: { siteId: String(env.get('SITE_ID') || ''), meterId: String(env.get('METER_ID') || ''), deviceUrl: String(env.get('DEVICE_URL') || '') }\n    };\n    all.registry = registry;\n    global.set('energyAdapters', all);\n}\n\n\n// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// dsmr-telegram-parser · shared P1 / DSMR telegram functions\n// ------------------------------------------------------------\n// Pure functions, no Node-RED objects. build.py places this file in\n// front of every reader that handles P1 telegrams, so the serial\n// reader, a future TCP reader and the tests all use the same code.\n//\n// A DSMR telegram looks like this:\n//\n//   /ISK5\\2M550T-1012                  header, starts with \"/\"\n//\n//   1-3:0.2.8(50)                      DSMR version\n//   0-0:1.0.0(251208113500W)           meter time, W = winter, S = summer\n//   1-0:1.8.1(003012.456*kWh)          import tariff 1\n//   ...\n//   !EF2F                              end \"!\" + CRC16 (DSMR 4 and newer)\n//\n// Every data line is an OBIS code followed by one or more values in\n// brackets.\n// ============================================================\n\n// CRC16 as used by DSMR 4 and newer (CRC-16/ARC: polynomial 0xA001\n// reflected, start value 0). Calculated over everything from \"/\" up to\n// and including \"!\". Check value: dsmrCrc16('123456789') === 0xBB3D.\nfunction dsmrCrc16(text) {\n    let crc = 0;\n    for (let i = 0; i < text.length; i++) {\n        crc ^= text.charCodeAt(i) & 0xff;\n        for (let bit = 0; bit < 8; bit++) {\n            crc = (crc & 1) ? (crc >>> 1) ^ 0xA001 : crc >>> 1;\n        }\n    }\n    return crc;\n}\n\n// Find complete telegrams in a text buffer.\n// Data from a serial port or TCP socket arrives in pieces of any size:\n// a telegram can be split anywhere, and the 4 CRC characters after \"!\"\n// often arrive with the NEXT piece. This function returns the complete\n// telegrams and the rest of the buffer, which must be kept for the next\n// call.\n//\n// Returns { telegrams: [ { text, crc } ], rest }\n//   text = \"/\" up to and including \"!\"\n//   crc  = the 4 hex characters after \"!\", or null (DSMR 2.2 / 3.0)\nfunction dsmrExtract(buffer) {\n    const telegrams = [];\n    let rest = buffer;\n\n    while (true) {\n        const start = rest.indexOf('/');\n        if (start === -1) {\n            rest = '';                        // nothing that looks like a telegram: drop\n            break;\n        }\n        const end = rest.indexOf('!', start);\n        if (end === -1) {\n            rest = rest.slice(start);          // telegram not complete yet: wait\n            break;\n        }\n\n        const after = rest.slice(end + 1);\n        const crc = /^([0-9A-Fa-f]{4})/.exec(after);\n\n        if (crc) {\n            telegrams.push({ text: rest.slice(start, end + 1), crc: crc[1].toUpperCase() });\n            rest = after.slice(4);\n        } else if (after.length < 4 && /^[0-9A-Fa-f]*$/.test(after)) {\n            rest = rest.slice(start);          // CRC not (fully) arrived yet: wait\n            break;\n        } else {\n            telegrams.push({ text: rest.slice(start, end + 1), crc: null });   // old DSMR without CRC\n            rest = after;\n        }\n    }\n    return { telegrams, rest };\n}\n\n// Check the CRC. A telegram without CRC (old DSMR) counts as valid.\nfunction dsmrCrcOk(telegram) {\n    return telegram.crc === null || dsmrCrc16(telegram.text) === parseInt(telegram.crc, 16);\n}\n\n// Split a telegram into header and OBIS objects.\n// Returns { header, objects: { '1-0:1.8.1': ['003012.456*kWh'], ... } }\nfunction dsmrParse(text) {\n    const lines = text.split(/\\r?\\n/);\n    const result = { header: lines[0].replace(/^\\//, '').trim(), objects: {} };\n    for (const raw of lines) {\n        const m = /^(\\d+-\\d+:\\d+\\.\\d+\\.\\d+)((?:\\([^)]*\\))+)$/.exec(raw.trim());\n        if (!m) continue;\n        result.objects[m[1]] = [...m[2].matchAll(/\\(([^)]*)\\)/g)].map(x => x[1]);\n    }\n    return result;\n}\n\n// \"003012.456*kWh\" -> { value: 3012.456, unit: 'kWh' }; \"0002\" -> { value: 2, unit: '' }\nfunction dsmrValue(raw) {\n    const m = /^(-?\\d+(?:\\.\\d+)?)(?:\\*(.+))?$/.exec(raw || '');\n    return m ? { value: parseFloat(m[1]), unit: m[2] || '' } : undefined;\n}\n\n// \"251208113500W\" -> milliseconds since 1970 (UTC).\n// W = winter time (UTC+1), S = summer time (UTC+2). Independent of the\n// time zone of the machine Node-RED runs on.\nfunction dsmrTime(raw) {\n    const m = /^(\\d{2})(\\d{2})(\\d{2})(\\d{2})(\\d{2})(\\d{2})([SW])$/.exec(raw || '');\n    if (!m) return undefined;\n    const offset = m[7] === 'S' ? '+02:00' : '+01:00';\n    return Date.parse(`20${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${offset}`);\n}\n\n\n// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// p1-telegram-reader · Step 1: assemble, check, parse, snapshot\n// ------------------------------------------------------------\n// ALL knowledge about P1 / DSMR lives here and in the shared\n// dsmr-telegram-parser (placed above this code by build.py).\n//\n// Input: raw P1 data from any transport node in the adapter tab:\n//   - \"serial in\" node (USB P1 cable)\n//   - \"tcp in\" node (network P1 dongle, e.g. ser2net)\n// Pieces of any size are fine; they are buffered until a telegram is\n// complete.\n//\n// Output 1: one MeterReading per interval (default every 5 minutes).\n// Output 2: diagnostics, every telegram with all OBIS values (for\n//           debugging; not wired to a writer).\n//\n// How the snapshot moment is chosen:\n//   A DSMR 5 meter sends a telegram every second, DSMR 4 every 10 s.\n//   The reader uses the METER'S OWN CLOCK (0-0:1.0.0). The first\n//   telegram whose meter time lies within TOLERANCE_S seconds of an\n//   interval boundary (:00, :05, :10, ...) becomes the snapshot for\n//   that boundary. Each boundary is sent at most once.\n//   The timestamp in the MeterReading is the boundary itself, like the\n//   original flow; the exact meter time is kept in extra.meterTime.\n//\n// Differences from the original flow:\n//   - 5-minute interval instead of 15 (as noted in the original flow),\n//     configurable.\n//   - CRC check: damaged telegrams are dropped. The original flow did\n//     not check the CRC, so a read error could reach the platform.\n//   - Telegrams split over several serial messages are reassembled.\n//   - Missing meter readings: nothing is sent (the original sent null).\n//   - Site ID is a subflow setting instead of a flow variable.\n// ============================================================\n\n// ---------- Settings ----------\n\nconst intervalMs = Number(env.get('INTERVAL_MIN')) * 60000;\nconst toleranceMs = Number(env.get('TOLERANCE_S')) * 1000;\n// From the settings page, else the subflow settings (shared/settings.js).\nregisterAdapter('p1-telegram-reader', ['siteId', 'meterId']);\nconst siteId = adapterSetting('siteId', 'SITE_ID');\nconst meterId = adapterSetting('meterId', 'METER_ID');\n\n// ---------- Helpers ----------\n\nfunction amsterdamTime(ms) {\n    return new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Europe/Amsterdam' });\n}\n\nfunction round3(value) {\n    return Math.round(value * 1000) / 1000;\n}\n\n// Warn at most once per minute, so a wrong baud rate does not flood the log.\nfunction warnThrottled(text) {\n    const now = Date.now();\n    if (now - (context.get('lastWarnAt') || 0) > 60000) {\n        node.warn(text);\n        context.set('lastWarnAt', now);\n    }\n}\n\n// Value of an OBIS object, converted to the wanted unit.\n// Returns undefined if missing or in an unknown unit.\nconst FACTORS = {\n    kWh: { kWh: 1, Wh: 0.001 },\n    W:   { kW: 1000, W: 1 },\n    V:   { V: 1 },\n    A:   { A: 1 },\n    m3:  { m3: 1, 'm³': 1 }\n};\nfunction obis(objects, code, wantedUnit, index) {\n    const raw = (objects[code] || [])[index || 0];\n    const v = dsmrValue(raw);\n    if (!v) return undefined;\n    const factor = FACTORS[wantedUnit][v.unit];\n    return factor === undefined ? undefined : v.value * factor;\n}\n\n// ---------- Settings check ----------\n\nif (!(intervalMs > 0) || !(toleranceMs >= 0) || !siteId || !meterId) {\n    node.status({ fill: 'red', shape: 'ring', text: 'check settings (INTERVAL_MIN, TOLERANCE_S, SITE_ID, METER_ID)' });\n    return null;\n}\n\n// ---------- 1. Assemble telegrams from the incoming pieces ----------\n\nconst piece = Buffer.isBuffer(msg.payload) ? msg.payload.toString('latin1') : String(msg.payload == null ? '' : msg.payload);\nlet buffer = (context.get('buffer') || '') + piece;\nif (buffer.length > 20000) buffer = buffer.slice(-5000);   // safety: never grow without limit\n\nconst { telegrams, rest } = dsmrExtract(buffer);\ncontext.set('buffer', rest);\n\nfor (const telegram of telegrams) {\n    handleTelegram(telegram);\n}\nreturn null;   // all output goes through node.send() in handleTelegram\n\n// ---------- 2. Handle one complete telegram ----------\n\nfunction handleTelegram(telegram) {\n    // 2a. CRC check\n    if (!dsmrCrcOk(telegram)) {\n        const bad = (context.get('crcErrors') || 0) + 1;\n        context.set('crcErrors', bad);\n        warnThrottled('P1 telegram dropped: CRC error (' + bad + ' in total). Check cable and baud rate.');\n        return;\n    }\n\n    const parsed = dsmrParse(telegram.text);\n    const o = parsed.objects;\n\n    // 2b. Meter time. Old meters (DSMR 2.2) have none: use the clock of this machine.\n    const meterMs = dsmrTime((o['0-0:1.0.0'] || [])[0]);\n    const timeMs = meterMs !== undefined ? meterMs : Date.now();\n\n    // 2c. Diagnostics output: every telegram, all OBIS values as received.\n    node.send([null, {\n        topic: 'p1/telegram',\n        payload: {\n            header: parsed.header,\n            crc: telegram.crc,\n            meterTime: meterMs !== undefined ? new Date(meterMs).toISOString() : null,\n            objects: o\n        },\n        telegram: telegram.text\n    }]);\n\n    const errors = context.get('crcErrors') || 0;\n    node.status({\n        fill: 'green', shape: 'dot',\n        text: 'meter ' + amsterdamTime(timeMs) + (errors ? ' · CRC errors: ' + errors : '')\n    });\n\n    // 2d. Is this telegram the snapshot for an interval boundary?\n    const boundary = Math.round(timeMs / intervalMs) * intervalMs;\n    if (Math.abs(timeMs - boundary) > toleranceMs) return;\n    if (context.get('lastBoundary') === boundary) return;   // already sent\n\n    // 2e. Meter readings (required)\n    const importT1 = obis(o, '1-0:1.8.1', 'kWh');\n    const importT2 = obis(o, '1-0:1.8.2', 'kWh');\n    const exportT1 = obis(o, '1-0:2.8.1', 'kWh');\n    const exportT2 = obis(o, '1-0:2.8.2', 'kWh');\n\n    const invalid = [['1-0:1.8.1', importT1], ['1-0:1.8.2', importT2], ['1-0:2.8.1', exportT1], ['1-0:2.8.2', exportT2]]\n        .filter(([, v]) => v === undefined || v < 0)\n        .map(([code]) => code);\n    if (invalid.length > 0) {\n        // Not marked as sent: the next telegram in the same window can still succeed.\n        warnThrottled('P1 telegram without valid meter reading: ' + invalid.join(', '));\n        return;\n    }\n\n    // 2f. Build the MeterReading\n    const reading = {\n        schemaVersion: 1,\n        siteId: siteId,\n        meterId: meterId,\n        source: 'p1-telegram',\n        timestamp: new Date(boundary).toISOString(),\n        energyImportKWh: round3(importT1 + importT2),\n        energyExportKWh: round3(exportT1 + exportT2),\n        energyImportT1KWh: round3(importT1),\n        energyImportT2KWh: round3(importT2),\n        energyExportT1KWh: round3(exportT1),\n        energyExportT2KWh: round3(exportT2)\n    };\n\n    // Power: DSMR reports import (1.7.0) and export (2.7.0) separately, in kW.\n    const powerImport = obis(o, '1-0:1.7.0', 'W');\n    const powerExport = obis(o, '1-0:2.7.0', 'W');\n    if (powerImport !== undefined) reading.powerImportW = Math.round(powerImport);\n    if (powerExport !== undefined) reading.powerExportW = Math.round(powerExport);\n\n    // Per phase: voltage, current, and power as import minus export (signed).\n    const PHASES = {\n        L1: { v: '1-0:32.7.0', a: '1-0:31.7.0', pin: '1-0:21.7.0', pout: '1-0:22.7.0' },\n        L2: { v: '1-0:52.7.0', a: '1-0:51.7.0', pin: '1-0:41.7.0', pout: '1-0:42.7.0' },\n        L3: { v: '1-0:72.7.0', a: '1-0:71.7.0', pin: '1-0:61.7.0', pout: '1-0:62.7.0' }\n    };\n    const phases = {};\n    for (const [name, c] of Object.entries(PHASES)) {\n        const p = {};\n        const voltage = obis(o, c.v, 'V');\n        const current = obis(o, c.a, 'A');\n        const pin = obis(o, c.pin, 'W');\n        const pout = obis(o, c.pout, 'W');\n        if (voltage !== undefined) p.voltageV = voltage;\n        if (current !== undefined) p.currentA = current;\n        if (pin !== undefined || pout !== undefined) p.powerW = Math.round((pin || 0) - (pout || 0));\n        if (Object.keys(p).length > 0) phases[name] = p;\n    }\n    if (Object.keys(phases).length > 0) reading.phases = phases;\n\n    // Extra: exact meter time, and gas from the M-Bus channel whose device type is 3 (gas).\n    const extra = {};\n    if (meterMs !== undefined) extra.meterTime = new Date(meterMs).toISOString();\n    for (let ch = 1; ch <= 4; ch++) {\n        const type = dsmrValue((o['0-' + ch + ':24.1.0'] || [])[0]);\n        if (type && type.value === 3) {\n            const gas = obis(o, '0-' + ch + ':24.2.1', 'm3', 1);   // value 0 = time, value 1 = reading\n            if (gas !== undefined) extra.gasM3 = round3(gas);\n            break;\n        }\n    }\n    if (Object.keys(extra).length > 0) reading.extra = extra;\n\n    // 2g. Check: meter readings must not decrease\n    const lastImport = context.get('lastImport');\n    const lastExport = context.get('lastExport');\n    if (lastImport !== undefined && reading.energyImportKWh < lastImport) {\n        node.warn('Import meter reading decreased: ' + lastImport + ' -> ' + reading.energyImportKWh + ' kWh');\n    }\n    if (lastExport !== undefined && reading.energyExportKWh < lastExport) {\n        node.warn('Export meter reading decreased: ' + lastExport + ' -> ' + reading.energyExportKWh + ' kWh');\n    }\n    context.set('lastImport', reading.energyImportKWh);\n    context.set('lastExport', reading.energyExportKWh);\n    context.set('lastBoundary', boundary);\n\n    node.send([{ payload: reading }, null]);\n}\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 290,
+        "y": 80,
+        "wires": [
+            [],
+            []
+        ]
+    },
+    {
+        "id": "a1d0700000007040",
+        "type": "status",
+        "z": "a1d0700000007001",
+        "name": "",
+        "scope": [
+            "a1d0700000007010"
+        ],
+        "x": 290,
+        "y": 180,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "a1d0c0000000c001",
+        "type": "subflow",
+        "name": "mqtt-kinheimv0-writer",
+        "info": "**Writer** · translates a `MeterReading` into the current ECO-Kinheim production format (`site_id`, `meter_id`, `imp_low_kwh`, ..., `timestamp` in nanoseconds) and publishes it over MQTT.\n\nRequires the tariff fields `energyImportT1KWh`, `energyImportT2KWh`, `energyExportT1KWh`, `energyExportT2KWh`.\n\n### Settings\n- **MQTT_TOPIC**: default `energy`\n- **MQTT_QOS**: default 2 (as in production)\n- **JITTER_MIN_S / JITTER_MAX_S**: random wait before publishing\n\nBroker: the *HiveMQ-Kinheim* node.",
+        "category": "energy adapters",
+        "in": [
+            {
+                "x": 60,
+                "y": 80,
+                "wires": [
+                    {
+                        "id": "a1d0c0000000c010"
+                    }
+                ]
+            }
+        ],
+        "out": [],
+        "env": [
+            {
+                "name": "MQTT_TOPIC",
+                "type": "str",
+                "value": "energy",
+                "ui": {
+                    "label": {
+                        "en-US": "MQTT topic"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "str",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "MQTT_QOS",
+                "type": "num",
+                "value": "2",
+                "ui": {
+                    "label": {
+                        "en-US": "QoS (0, 1 or 2)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "num",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "JITTER_MIN_S",
+                "type": "num",
+                "value": "1",
+                "ui": {
+                    "label": {
+                        "en-US": "Jitter minimum (s)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "num",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "JITTER_MAX_S",
+                "type": "num",
+                "value": "5",
+                "ui": {
+                    "label": {
+                        "en-US": "Jitter maximum (s)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "num",
+                            "env"
+                        ]
+                    }
+                }
+            }
+        ],
+        "meta": {
+            "module": "mqtt-kinheimv0-writer",
+            "version": "1.0.0",
+            "desc": "**Writer** · translates a `MeterReading` into the current ECO-Kinheim production format (`site_id`, `meter_id`, `imp_low_kwh`, ..., `timestamp` in nanoseconds) and publishes it over MQTT.",
+            "license": ""
+        },
+        "color": "#D8BFD8",
+        "icon": "node-red/bridge.svg",
+        "status": {
+            "x": 780,
+            "y": 160,
+            "wires": [
+                {
+                    "id": "a1d0c0000000c040",
+                    "port": 0
+                }
+            ]
+        }
+    },
+    {
+        "id": "a1d0c0000000c010",
+        "type": "function",
+        "z": "a1d0c0000000c001",
+        "name": "1 · translate to kinheim-v0",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// mqtt-kinheimv0-writer · Translate to the production format\n// ------------------------------------------------------------\n// Turns a MeterReading into exactly the message the original flows\n// sent, so everything listening on topic \"energy\" keeps working:\n//\n//   {\n//     \"site_id\":      \"demo0001\",\n//     \"meter_id\":     \"mtr01\",\n//     \"imp_low_kwh\":  1234.567,\n//     \"imp_high_kwh\": 2345.678,\n//     \"exp_low_kwh\":  345.678,\n//     \"exp_high_kwh\": 456.789,\n//     \"timestamp\":    \"1765189500000000000\"   (nanoseconds, as a string)\n//   }\n//\n// This writer knows ONLY the MeterReading contract. There is no\n// knowledge of YouLess, HomeWizard or P1 here; every reader that\n// delivers the contract with tariff fields works with this writer.\n// ============================================================\n\nconst HIGHEST_SCHEMA_VERSION = 1;\n\nconst r = msg.payload;\n\n// Report a problem and send nothing.\nfunction reject(text) {\n    node.status({ fill: 'red', shape: 'ring', text: text });\n    node.warn(text);\n    return null;\n}\n\n// ---------- 1. Check the contract ----------\n\nif (!r || typeof r !== 'object') {\n    return reject('No MeterReading received');\n}\nif (!Number.isInteger(r.schemaVersion) || r.schemaVersion > HIGHEST_SCHEMA_VERSION) {\n    return reject('Unknown schemaVersion: ' + r.schemaVersion);\n}\nif (!r.siteId || !r.meterId) {\n    return reject('siteId or meterId missing');\n}\n\nconst ms = Date.parse(r.timestamp);\nif (!Number.isFinite(ms)) {\n    return reject('Invalid timestamp: ' + r.timestamp);\n}\n\n// This format needs the readings per tariff. A reader that only\n// delivers totals cannot be used with this writer.\nconst tariffFields = ['energyImportT1KWh', 'energyImportT2KWh', 'energyExportT1KWh', 'energyExportT2KWh'];\nconst missing = tariffFields.filter(f => typeof r[f] !== 'number');\nif (missing.length > 0) {\n    return reject('Tariff fields missing: ' + missing.join(', '));\n}\n\n// ---------- 2. Translate to the production format ----------\n\n// Time in nanoseconds as a 19-digit string. BigInt is needed because\n// a number this large does not fit exactly in a normal JavaScript number.\nconst timestampNs = (BigInt(ms) * 1000000n).toString();\n\nmsg.payload = {\n    site_id:      r.siteId,\n    meter_id:     r.meterId,\n    imp_low_kwh:  r.energyImportT1KWh,\n    imp_high_kwh: r.energyImportT2KWh,\n    exp_low_kwh:  r.energyExportT1KWh,\n    exp_high_kwh: r.energyExportT2KWh,\n    timestamp:    timestampNs\n};\n\n// ---------- 3. MQTT settings ----------\n// The mqtt out node in this subflow has no topic or QoS of its own;\n// it uses what is set here.\n\nmsg.topic = String(env.get('MQTT_TOPIC') || 'energy');\nmsg.qos = Number(env.get('MQTT_QOS'));\nmsg.retain = false; // never retain measurements on the broker\n\n// ---------- 4. Jitter ----------\n// All sites read at the same moment. A random wait prevents them\n// from all arriving at the broker at once.\nconst minMs = Number(env.get('JITTER_MIN_S')) * 1000;\nconst maxMs = Number(env.get('JITTER_MAX_S')) * 1000;\nmsg.delay = Math.round(minMs + Math.random() * Math.max(maxMs - minMs, 0));\n\nnode.status({ fill: 'green', shape: 'dot', text: 'to ' + msg.topic + ' · ' + new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }) });\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 220,
+        "y": 80,
+        "wires": [
+            [
+                "a1d0c0000000c020"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0c0000000c020",
+        "type": "delay",
+        "z": "a1d0c0000000c001",
+        "name": "2 · jitter (msg.delay)",
+        "pauseType": "delayv",
+        "timeout": "1",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 450,
+        "y": 80,
+        "wires": [
+            [
+                "a1d0c0000000c030"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0c0000000c030",
+        "type": "mqtt out",
+        "z": "a1d0c0000000c001",
+        "name": "3 · publish",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "application/json",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "54cd1d750c5df866",
+        "x": 660,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "a1d0c0000000c040",
+        "type": "status",
+        "z": "a1d0c0000000c001",
+        "name": "",
+        "scope": [
+            "a1d0c0000000c010"
+        ],
+        "x": 630,
+        "y": 160,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "b2e0d00000000001",
+        "type": "tab",
+        "label": "p1-serial-to-mqtt-kinheimv0",
+        "disabled": false,
+        "info": "Reads the meter directly through a P1 USB cable on /dev/ttyUSB0 (needs node-red-node-serialport).\n\n**Setup:** deploy, then open http://<node-red>:1880/energy-adapters and fill in the MQTT broker, site ID and meter ID. Nothing is sent until the site ID is set.\n\nDocs: nodered/adapters/p1-serial-to-mqtt-kinheimv0/README.md in the energy-adapters repository.",
+        "env": []
+    },
+    {
+        "id": "b2e0d00000000002",
+        "type": "comment",
+        "z": "b2e0d00000000001",
+        "name": "START HERE: 1 Deploy · 2 open http://<node-red>:1880/energy-adapters · 3 fill in the MQTT broker, site ID and meter ID (serial port: double-click 'P1 USB cable') · 4 Save",
+        "info": "This tab is wiring only. All logic lives in the subflows.\nSettings: http://<node-red>:1880/energy-adapters, or double-click a subflow node.",
+        "x": 290,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "b2e0d00000000010",
+        "type": "subflow:a1d0700000007001",
+        "z": "b2e0d00000000001",
+        "name": "P1 meter",
+        "env": [
+            {
+                "name": "ADAPTER_ID",
+                "value": "p1-1",
+                "type": "str"
+            },
+            {
+                "name": "INTERVAL_MIN",
+                "value": "5",
+                "type": "num"
+            },
+            {
+                "name": "TOLERANCE_S",
+                "value": "5",
+                "type": "num"
+            },
+            {
+                "name": "SITE_ID",
+                "value": "",
+                "type": "str"
+            },
+            {
+                "name": "METER_ID",
+                "value": "mtr01",
+                "type": "str"
+            }
+        ],
+        "x": 360,
+        "y": 140,
+        "wires": [
+            [
+                "b2e0d00000000020",
+                "b2e0d00000000040"
+            ],
+            [
+                "b2e0d00000000070"
+            ]
+        ],
+        "inputs": 1,
+        "outputs": 2
+    },
+    {
+        "id": "b2e0d00000000020",
+        "type": "subflow:a1d0c0000000c001",
+        "z": "b2e0d00000000001",
+        "name": "ECO-Kinheim (energy)",
+        "env": [
+            {
+                "name": "MQTT_TOPIC",
+                "value": "energy",
+                "type": "str"
+            },
+            {
+                "name": "MQTT_QOS",
+                "value": "2",
+                "type": "num"
+            },
+            {
+                "name": "JITTER_MIN_S",
+                "value": "1",
+                "type": "num"
+            },
+            {
+                "name": "JITTER_MAX_S",
+                "value": "5",
+                "type": "num"
+            }
+        ],
+        "x": 500,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "b2e0d00000000040",
+        "type": "debug",
+        "z": "b2e0d00000000001",
+        "name": "show MeterReading",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 500,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "b2e0d00000000060",
+        "type": "serial in",
+        "z": "b2e0d00000000001",
+        "name": "P1 USB cable",
+        "serial": "8228936f2632fb4c",
+        "x": 130,
+        "y": 140,
+        "wires": [
+            [
+                "b2e0d00000000010"
+            ]
+        ]
+    },
+    {
+        "id": "b2e0d00000000061",
+        "type": "tcp in",
+        "z": "b2e0d00000000001",
+        "d": true,
+        "name": "P1 network dongle (TCP, alternative)",
+        "server": "client",
+        "host": "192.0.2.50",
+        "port": "8088",
+        "datamode": "stream",
+        "datatype": "utf8",
+        "newline": "",
+        "topic": "",
+        "trim": false,
+        "base64": false,
+        "tls": "",
+        "x": 170,
+        "y": 200,
+        "wires": [
+            [
+                "b2e0d00000000010"
+            ]
+        ]
+    },
+    {
+        "id": "b2e0d00000000070",
+        "type": "debug",
+        "z": "b2e0d00000000001",
+        "name": "diagnostics: every telegram",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 620,
+        "y": 320,
+        "wires": []
+    },
+    {
+        "id": "a1d0500000005001",
+        "type": "tab",
+        "label": "energy-adapters settings",
+        "disabled": false,
+        "info": "Settings page for all energy adapters on this Node-RED:\n\n**http://<node-red>:1880/energy-adapters**\n\nProtect it with `httpNodeAuth` in settings.js, and enable a persistent context store so the settings survive a restart. See nodered/README.md.",
+        "env": []
+    },
+    {
+        "id": "a1d0500000005002",
+        "type": "comment",
+        "z": "a1d0500000005001",
+        "name": "Settings page: http://<node-red>:1880/energy-adapters (protect with httpNodeAuth)",
+        "info": "",
+        "x": 330,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "a1d0500000005010",
+        "type": "http in",
+        "z": "a1d0500000005001",
+        "name": "GET settings page",
+        "url": "/energy-adapters",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 150,
+        "y": 100,
+        "wires": [
+            [
+                "a1d0500000005011"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005011",
+        "type": "function",
+        "z": "a1d0500000005001",
+        "name": "render page",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// Settings page · GET /energy-adapters\n// ------------------------------------------------------------\n// Builds a small HTML form with:\n//   - the MQTT broker (host, port, TLS, username, password, client ID)\n//   - per adapter on this Node-RED: device address (if it has one),\n//     site ID and meter ID\n//\n// Adapters appear here by themselves: every reader registers itself\n// (shared/settings.js) when it runs.\n//\n// The broker password is never sent back to the browser: the field is\n// always empty and only shows whether a password is saved.\n// ============================================================\n\nconst all = global.get('energyAdapters') || {};\nconst broker = all.broker || {};\nconst adapters = all.adapters || {};\nconst registry = all.registry || {};\n\n// Escape text for use in HTML.\nfunction esc(value) {\n    return String(value === undefined || value === null ? '' : value)\n        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n        .replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\n}\n\nfunction field(name, label, value, opts) {\n    const o = opts || {};\n    return `<label>${esc(label)}<input name=\"${esc(name)}\" type=\"${o.type || 'text'}\" value=\"${esc(value)}\"` +\n        `${o.placeholder ? ` placeholder=\"${esc(o.placeholder)}\"` : ''}${o.pattern ? ` pattern=\"${o.pattern}\"` : ''}` +\n        `${o.required ? ' required' : ''} autocomplete=\"off\"></label>`;\n}\n\nconst LABELS = { deviceUrl: 'Device address (URL)', siteId: 'Site ID', meterId: 'Meter ID' };\nconst HINTS = { deviceUrl: 'http://192.0.2.11', siteId: 'demo0001', meterId: 'mtr01' };\n\nconst ids = Object.keys(registry).sort();\nconst adapterSections = ids.length === 0\n    ? '<p class=\"note\">No adapters have run yet. Deploy an adapter tab and reload this page in a minute.</p>'\n    : ids.map(id => {\n        const reg = registry[id];\n        const saved = adapters[id] || {};\n        const seen = reg.lastSeen ? new Date(reg.lastSeen).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam' }) : 'never';\n        const inputs = (reg.fields || []).map(f => field(`${id}__${f}`, LABELS[f] || f, saved[f],\n            { placeholder: (reg.defaults || {})[f] || HINTS[f], pattern: f === 'deviceUrl' ? 'https?://.+' : '' })).join('');\n        return `<fieldset><legend>${esc(id)}</legend><p class=\"note\">${esc(reg.reader)} · last active ${esc(seen)}. ` +\n            `An empty field uses the subflow setting (shown grey).</p>${inputs}</fieldset>`;\n    }).join('');\n\nconst saved = msg.req && msg.req.query && msg.req.query.saved === '1';\nconst error = msg.req && msg.req.query && msg.req.query.error;\n\nmsg.payload = `<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Energy adapters · settings</title>\n<style>\n body{font-family:system-ui,sans-serif;max-width:560px;margin:24px auto;padding:0 16px;color:#222}\n h1{font-size:1.4em} fieldset{border:1px solid #ccc;border-radius:8px;margin:16px 0;padding:8px 16px 16px}\n legend{font-weight:600;padding:0 6px} label{display:block;margin-top:12px;font-size:.9em}\n input[type=text],input[type=password],input[type=number]{display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:4px;border:1px solid #bbb;border-radius:6px;font-size:1em}\n .row{display:flex;gap:8px;align-items:center;margin-top:12px} .row input{width:auto;margin:0}\n .note{color:#666;font-size:.85em;margin:4px 0} .ok{background:#e6f4ea;padding:8px 12px;border-radius:6px}\n .err{background:#fce8e6;padding:8px 12px;border-radius:6px}\n button{margin-top:16px;padding:10px 20px;font-size:1em;border:0;border-radius:6px;background:#2b6cb0;color:#fff;cursor:pointer}\n</style></head><body>\n<h1>Energy adapters · settings</h1>\n${saved ? '<p class=\"ok\">Saved. The MQTT connection is renewed with the new settings.</p>' : ''}\n${error ? `<p class=\"err\">Not saved: ${esc(error)}</p>` : ''}\n<form method=\"post\" action=\"energy-adapters\">\n<fieldset><legend>MQTT broker</legend>\n${field('broker_host', 'Host', broker.host, { placeholder: 'broker.example.com' })}\n${field('broker_port', 'Port', broker.port, { type: 'number', placeholder: '8883' })}\n<div class=\"row\"><input type=\"checkbox\" name=\"broker_tls\" value=\"1\"${broker.tls === false ? '' : ' checked'}><span>TLS (encrypted, port 8883)</span></div>\n${field('broker_username', 'Username', broker.username)}\n${field('broker_password', 'Password', '', { type: 'password', placeholder: broker.password ? 'saved - leave empty to keep' : 'not set' })}\n<div class=\"row\"><input type=\"checkbox\" name=\"broker_password_clear\" value=\"1\"><span>Remove the saved password</span></div>\n${field('broker_clientid', 'Client ID (unique per Node-RED)', broker.clientid, { placeholder: 'kinheim-demo0001' })}\n<p class=\"note\">Empty host: the broker node's own settings in the editor are used.</p>\n</fieldset>\n${adapterSections}\n<button type=\"submit\">Save</button>\n</form>\n<p class=\"note\">Settings are stored in Node-RED's global context. Enable a persistent context store, or they are lost when Node-RED restarts (see the README).</p>\n</body></html>`;\n\nmsg.headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };\nmsg.statusCode = 200;\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 100,
+        "wires": [
+            [
+                "a1d0500000005012"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005012",
+        "type": "http response",
+        "z": "a1d0500000005001",
+        "name": "",
+        "statusCode": "",
+        "headers": {},
+        "x": 690,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "a1d0500000005020",
+        "type": "http in",
+        "z": "a1d0500000005001",
+        "name": "POST settings",
+        "url": "/energy-adapters",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 180,
+        "wires": [
+            [
+                "a1d0500000005021"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005021",
+        "type": "function",
+        "z": "a1d0500000005001",
+        "name": "check and save",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// Settings page · POST /energy-adapters\n// ------------------------------------------------------------\n// Checks and saves the form, then:\n//   output 1: redirect back to the page (\"Saved\" or an error)\n//   output 2: MQTT control message to reconnect the broker with the\n//             new settings (only when the broker settings changed)\n//\n// Rules:\n//   - An empty password field keeps the saved password.\n//   - An empty adapter field means: use the subflow setting.\n//   - Nothing is saved when a value is invalid.\n// ============================================================\n\nconst form = msg.payload || {};\nconst all = global.get('energyAdapters') || {};\nconst oldBroker = all.broker || {};\nconst registry = all.registry || {};\n\nfunction text(name) {\n    return String(form[name] === undefined ? '' : form[name]).trim();\n}\n\nfunction redirect(query) {\n    return [{ statusCode: 303, headers: { Location: 'energy-adapters?' + query, 'Cache-Control': 'no-store' }, payload: '', req: msg.req, res: msg.res }, null];\n}\n\nfunction reject(reason) {\n    node.warn('Settings not saved: ' + reason);\n    return redirect('error=' + encodeURIComponent(reason));\n}\n\n// ---------- Broker ----------\nconst broker = {\n    host: text('broker_host'),\n    port: text('broker_port') === '' ? '' : Number(text('broker_port')),\n    tls: form.broker_tls === '1',\n    username: text('broker_username'),\n    clientid: text('broker_clientid'),\n    password: oldBroker.password || ''\n};\nif (form.broker_password_clear === '1') broker.password = '';\nif (text('broker_password') !== '') broker.password = String(form.broker_password);   // not trimmed: spaces can be part of a password\n\nif (broker.host && !/^[A-Za-z0-9.-]+$/.test(broker.host)) return reject('broker host may only contain letters, digits, dots and hyphens');\nif (broker.port !== '' && !(Number.isInteger(broker.port) && broker.port > 0 && broker.port < 65536)) return reject('broker port must be 1-65535');\n\n// ---------- Adapters ----------\nconst ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;\nconst adapters = {};\nfor (const id of Object.keys(registry)) {\n    const values = {};\n    for (const f of registry[id].fields || []) {\n        const v = text(`${id}__${f}`);\n        if (v === '') continue;   // empty: use the subflow setting\n        if (f === 'deviceUrl' && !/^https?:\\/\\/[^\\s\"'<>]+$/.test(v)) return reject(`${id}: device address must start with http:// or https://`);\n        if ((f === 'siteId' || f === 'meterId') && !ID_PATTERN.test(v)) return reject(`${id}: ${f} may only contain letters, digits, - and _ (max 32)`);\n        values[f] = v;\n    }\n    adapters[id] = values;\n}\n\n// ---------- Save ----------\nall.broker = broker;\nall.adapters = adapters;\nglobal.set('energyAdapters', all);\n\n// ---------- Reconnect the broker if its settings changed ----------\nconst keys = ['host', 'port', 'tls', 'username', 'password', 'clientid'];\nconst changed = keys.some(k => String(oldBroker[k] === undefined ? '' : oldBroker[k]) !== String(broker[k]));\nlet control = null;\nif (changed && broker.host) {\n    control = { action: 'connect', broker: { broker: broker.host, force: true } };\n    if (broker.port !== '') control.broker.port = broker.port;\n    control.broker.usetls = broker.tls;\n    if (broker.username) control.broker.username = broker.username;\n    if (broker.password) control.broker.password = broker.password;\n    if (broker.clientid) control.broker.clientid = broker.clientid;\n}\n\nnode.status({ fill: 'green', shape: 'dot', text: 'saved ' + new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/Amsterdam' }) });\nconst [response] = redirect('saved=1');\nreturn [response, control];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 180,
+        "wires": [
+            [
+                "a1d0500000005022"
+            ],
+            [
+                "a1d0500000005030"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005022",
+        "type": "http response",
+        "z": "a1d0500000005001",
+        "name": "",
+        "statusCode": "",
+        "headers": {},
+        "x": 690,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "a1d0500000005023",
+        "type": "inject",
+        "z": "a1d0500000005001",
+        "name": "on start",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "3",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 140,
+        "y": 260,
+        "wires": [
+            [
+                "a1d0500000005024"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005024",
+        "type": "function",
+        "z": "a1d0500000005001",
+        "name": "apply saved broker settings",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// Settings · apply the saved broker settings after (re)start\n// ------------------------------------------------------------\n// Triggered once, a few seconds after deploy or Node-RED start. If\n// broker settings were saved on the settings page, the shared broker\n// node \"HiveMQ-Kinheim\" is reconnected with them. Without saved\n// settings, nothing happens and the broker node's own settings apply.\n// ============================================================\n\nconst broker = (global.get('energyAdapters') || {}).broker || {};\nif (!broker.host) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'using the broker node settings' });\n    return null;\n}\n\nconst control = { action: 'connect', broker: { broker: broker.host, usetls: broker.tls !== false, force: true } };\nif (broker.port) control.broker.port = broker.port;\nif (broker.username) control.broker.username = broker.username;\nif (broker.password) control.broker.password = broker.password;\nif (broker.clientid) control.broker.clientid = broker.clientid;\n\nnode.status({ fill: 'green', shape: 'dot', text: 'connecting to ' + broker.host });\nreturn control;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 260,
+        "wires": [
+            [
+                "a1d0500000005030"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005030",
+        "type": "mqtt out",
+        "z": "a1d0500000005001",
+        "name": "broker control (connect only, never publishes)",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "54cd1d750c5df866",
+        "x": 720,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "54cd1d750c5df866",
+        "type": "mqtt-broker",
+        "name": "HiveMQ-Kinheim",
+        "broker": "set-your-broker-on-the-settings-page.invalid",
+        "port": "8883",
+        "tls": "2982b7a702383c52",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": true,
+        "protocolVersion": "5",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "2982b7a702383c52",
+        "type": "tls-config",
+        "name": "",
+        "cert": "",
+        "key": "",
+        "ca": "",
+        "certname": "",
+        "keyname": "",
+        "caname": "",
+        "servername": "",
+        "verifyservercert": true,
+        "alpnprotocol": ""
+    },
+    {
+        "id": "8228936f2632fb4c",
+        "type": "serial-port",
+        "name": "",
+        "serialport": "/dev/ttyUSB0",
+        "serialbaud": "115200",
+        "databits": 8,
+        "parity": "none",
+        "stopbits": 1,
+        "waitfor": "",
+        "dtr": "none",
+        "rts": "none",
+        "cts": "none",
+        "dsr": "none",
+        "newline": "!",
+        "bin": "false",
+        "out": "char",
+        "addchar": "",
+        "responsetimeout": 10000
+    }
+]

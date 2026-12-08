@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# Run one adapter in Docker:
+#   cp ../../config/examples/kinheim.yaml adapter.yaml   (or another example)
+#   cp .env.example .env                                 (fill in WEB_PASSWORD)
+#   docker compose up -d --build
+#   open http://<host>:8080 and fill in the rest
+services:
+  demo0004:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8080:8080"                    # settings page
+    environment:
+      STATE_DIRECTORY: /data           # where the page stores its settings
+    volumes:
+      - ./adapter.yaml:/config/adapter.yaml:ro
+      - energy-adapter-data:/data
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0      # P1 USB cable; /dev/serial0 for GPIO; remove for HTTP dongles
+    group_add:
+      - dialout
+    # HomeWizard discovery (mDNS) needs host networking: replace "ports" by  network_mode: host
+
+volumes:
+  energy-adapter-data:

@@ -1,0 +1,21 @@
+{
+  "wifi_ssid": "home",
+  "wifi_strength": 76,
+  "smr_version": 50,
+  "meter_model": "ISKRA 2M550T-1012",
+  "unique_id": "00112233445566778899AABBCCDDEEFF",
+  "active_tariff": 2,
+  "total_power_import_kwh": 5801.567,
+  "total_power_import_t1_kwh": 3012.456,
+  "total_power_import_t2_kwh": 2789.111,
+  "total_power_export_kwh": 1717,
+  "total_power_export_t1_kwh": 512.7,
+  "total_power_export_t2_kwh": 1204.3,
+  "active_power_w": 412,
+  "active_power_l1_w": 412,
+  "active_voltage_l1_v": 231.4,
+  "active_current_a": 1.8,
+  "active_current_l1_a": 1.8,
+  "total_gas_m3": 1532.12,
+  "gas_timestamp": 251208113000
+}

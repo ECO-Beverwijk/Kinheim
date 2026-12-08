@@ -1,0 +1,14 @@
+{
+  "topic": "energy",
+  "qos": 2,
+  "retain": false,
+  "payload": {
+    "site_id": "demo0001",
+    "meter_id": "mtr01",
+    "imp_low_kwh": 3012.456,
+    "imp_high_kwh": 2789.111,
+    "exp_low_kwh": 512.7,
+    "exp_high_kwh": 1204.3,
+    "timestamp": "1765190100000000000"
+  }
+}
