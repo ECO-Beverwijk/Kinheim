@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# Adapter: p1-serial-to-mqtt-kinheimv0 (Python)
+# P1 USB cable (or network dongle) -> MQTT "energy" (ECO-Kinheim).
+#
+# Everything here can also be set on the settings page (http://<pi>:8080);
+# the page wins. For a page-only setup, start from kinheim.yaml instead.
+#
+# NO SECRETS IN THIS FILE. The MQTT password is entered on the page, or read
+# from the environment variable named in mqtt.password_env.
+
+adapter: p1-serial-to-mqtt-kinheimv0
+
+site:
+  site_id: demo0004
+  meter_id: mtr01
+
+reader:
+  interval_min: 5        # one reading per 5 minutes, on the meter clock (:00, :05, ...)
+  tolerance_s: 5         # keep >= 5 for DSMR 4 meters (one telegram per 10 s)
+  serial:
+    port: /dev/ttyUSB0   # USB cable; /dev/serial0 for a cable on the GPIO pins; socket://host:port for a network dongle
+    baudrate: 115200     # DSMR 4/5. Old DSMR 2.2/3.0: 9600 with bytesize 7, parity E
+    bytesize: 8
+    parity: N
+    stopbits: 1
+
+mqtt:
+  host: broker.example.com
+  port: 8883
+  tls: true
+  username: demo0004            # or set MQTT_USERNAME in the environment
+  password_env: MQTT_PASSWORD   # name of the environment variable holding the password
+  client_id: kinheim-demo0004   # unique per running adapter
+
+writers:
+  - type: mqtt-kinheimv0
+    enabled: false              # switch on to go live
+    topic: energy
+    qos: 2
+    jitter_min_s: 1
+    jitter_max_s: 5
+  - type: mqtt-json
+    enabled: false
+    prefix: energy-v1
+    qos: 1
+
+web:
+  enabled: true
+  port: 8080
+  username: admin
+  password_env: WEB_PASSWORD

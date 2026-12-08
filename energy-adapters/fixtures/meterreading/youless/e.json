@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "siteId": "demo0001",
+  "meterId": "mtr01",
+  "source": "youless-http",
+  "energyImportKWh": 5801.567,
+  "energyExportKWh": 1717,
+  "energyImportT1KWh": 3012.456,
+  "energyImportT2KWh": 2789.111,
+  "energyExportT1KWh": 512.7,
+  "energyExportT2KWh": 1204.3,
+  "powerImportW": 0,
+  "powerExportW": 850,
+  "extra": {
+    "gasM3": 1532.12
+  }
+}

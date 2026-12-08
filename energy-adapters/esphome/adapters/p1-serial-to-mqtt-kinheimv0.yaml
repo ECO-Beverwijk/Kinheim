@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# ============================================================
+# Adapter: p1-serial-to-mqtt-kinheimv0 (ESPHome)
+# ------------------------------------------------------------
+# ESP32 on the P1 port of the smart meter -> MQTT "energy" (ECO-Kinheim).
+# This file is wiring only: one reader, two writers, shared base.
+# Docs: esphome/docs/p1-serial-to-mqtt-kinheimv0/README.md
+#
+# All operational settings (Wi-Fi, MQTT broker, username, password,
+# site ID, meter ID) are entered on the module's own web page after
+# flashing. Nothing secret is in this file.
+# ============================================================
+
+substitutions:
+  device_name: kinheim-p1
+  friendly_name: Kinheim P1
+  setup_ssid: Kinheim P1 setup
+  board: esp32-c3-devkitm-1     # change for another ESP32 board
+  p1_rx_pin: GPIO7              # GPIO connected to P1 pin 5 (data)
+  interval_minutes: "5"
+
+packages:
+  device: !include ../packages/common/device.yaml
+  contract: !include ../packages/common/contract.yaml
+  reader: !include ../packages/readers/p1-serial-reader.yaml
+  writer_kinheimv0: !include ../packages/writers/mqtt-kinheimv0-writer.yaml
+  writer_meterreading: !include ../packages/writers/mqtt-json-writer.yaml

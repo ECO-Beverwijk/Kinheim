@@ -1,0 +1,778 @@
+[
+    {
+        "id": "a1d0b0000000b001",
+        "type": "subflow",
+        "name": "youless-http-reader",
+        "info": "**Reader** · reads a YouLess (P1 dongle) over HTTP (`/e`) and outputs a `MeterReading` (schemaVersion 1).\n\n### Input\nOptional. Every message triggers an extra reading (for testing).\n\n### Output\n`msg.payload` = MeterReading with totals and per-tariff meter readings, current power, and gas in `extra`.\n\n### Settings\n- **DEVICE_URL**: YouLess address, e.g. `http://192.0.2.11`\n- **INTERVAL_MIN**: minutes between readings, aligned to the clock\n- **READ_ON_START**: read once right after deploy\n- **SITE_ID** / **METER_ID**: identity of the metering point\n\nErrors (no connection, missing meter reading) give a red status and a warning; nothing is sent.",
+        "category": "energy adapters",
+        "in": [
+            {
+                "x": 60,
+                "y": 80,
+                "wires": [
+                    {
+                        "id": "a1d0b0000000b010"
+                    }
+                ]
+            }
+        ],
+        "out": [
+            {
+                "x": 780,
+                "y": 80,
+                "wires": [
+                    {
+                        "id": "a1d0b0000000b030",
+                        "port": 0
+                    }
+                ]
+            }
+        ],
+        "env": [
+            {
+                "name": "ADAPTER_ID",
+                "type": "str",
+                "value": "",
+                "ui": {
+                    "label": {
+                        "en-US": "Adapter ID (settings page)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "str",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "DEVICE_URL",
+                "type": "str",
+                "value": "http://192.0.2.11",
+                "ui": {
+                    "label": {
+                        "en-US": "Device address"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "str",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "INTERVAL_MIN",
+                "type": "num",
+                "value": "5",
+                "ui": {
+                    "label": {
+                        "en-US": "Interval (minutes)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "num",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "READ_ON_START",
+                "type": "bool",
+                "value": "true",
+                "ui": {
+                    "label": {
+                        "en-US": "Read once on start"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "bool",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "SITE_ID",
+                "type": "str",
+                "value": "",
+                "ui": {
+                    "label": {
+                        "en-US": "Site ID"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "str",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "METER_ID",
+                "type": "str",
+                "value": "mtr01",
+                "ui": {
+                    "label": {
+                        "en-US": "Meter ID"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "str",
+                            "env"
+                        ]
+                    }
+                }
+            }
+        ],
+        "meta": {
+            "module": "youless-http-reader",
+            "version": "1.0.0",
+            "desc": "/e to MeterReading",
+            "license": ""
+        },
+        "color": "#C0DEED",
+        "icon": "font-awesome/fa-tachometer",
+        "status": {
+            "x": 780,
+            "y": 160,
+            "wires": [
+                {
+                    "id": "a1d0b0000000b040",
+                    "port": 0
+                }
+            ]
+        }
+    },
+    {
+        "id": "a1d0b0000000b010",
+        "type": "function",
+        "z": "a1d0b0000000b001",
+        "name": "1 · prepare request",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// Settings from the web page (shared by all readers)\n// ------------------------------------------------------------\n// build.py places this code in front of every reader. It lets a reader\n// use the values entered on the settings page\n// (http://<node-red>:1880/energy-adapters), and fall back to the\n// subflow setting when the page has no value.\n//\n// Saved settings live in global context under \"energyAdapters\":\n//   { broker: {...}, adapters: { <ADAPTER_ID>: { siteId, meterId, deviceUrl } },\n//     registry: { <ADAPTER_ID>: { reader, fields, lastSeen } } }\n//\n// ADAPTER_ID is a subflow setting that names this adapter instance, e.g.\n// \"youless-demo0001\". Copies of an adapter tab need their own ADAPTER_ID.\n// ============================================================\n\n// Value for this adapter: the settings page first, then the subflow setting.\nfunction adapterSetting(key, envName) {\n    const all = global.get('energyAdapters') || {};\n    const own = (all.adapters || {})[String(env.get('ADAPTER_ID') || '')] || {};\n    const fromPage = own[key];\n    if (fromPage !== undefined && fromPage !== null && String(fromPage).trim() !== '') {\n        return String(fromPage).trim();\n    }\n    return String(env.get(envName) || '').trim();\n}\n\n// Tell the settings page that this adapter exists and which fields it has.\n// Called on every run; writes at most once a minute.\nfunction registerAdapter(reader, fields) {\n    const id = String(env.get('ADAPTER_ID') || '').trim();\n    if (!id) return;\n    const all = global.get('energyAdapters') || {};\n    const registry = all.registry || {};\n    const now = Date.now();\n    const known = registry[id];\n    if (known && known.reader === reader && now - (known.lastSeen || 0) < 60000) return;\n    registry[id] = {\n        reader: reader,\n        fields: fields,\n        lastSeen: now,\n        defaults: { siteId: String(env.get('SITE_ID') || ''), meterId: String(env.get('METER_ID') || ''), deviceUrl: String(env.get('DEVICE_URL') || '') }\n    };\n    all.registry = registry;\n    global.set('energyAdapters', all);\n}\n\n\n// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// youless-http-reader · Step 1: prepare the request\n// ------------------------------------------------------------\n// A message arrives here in one of two ways:\n//   1. automatically from the clock (see the \"On Start\" tab);\n//   2. manually through the subflow input, e.g. an inject node\n//      for testing.\n// Either way this node only sets the URL. The HTTP request itself\n// is done by the next node.\n//\n// Endpoint: /e\n// ============================================================\n\n// Show this adapter on the settings page, also before it has an address.\nregisterAdapter('youless-http-reader', ['deviceUrl', 'siteId', 'meterId']);\n\n// Device address: from the settings page, else the subflow setting DEVICE_URL.\n// (adapterSetting comes from shared/settings.js, placed above by build.py.)\nconst baseUrl = adapterSetting('deviceUrl', 'DEVICE_URL').replace(/\\/+$/, '');\n\nif (!baseUrl) {\n    node.error('No device address: set it on the settings page or in DEVICE_URL');\n    node.status({ fill: 'red', shape: 'ring', text: 'no device address' });\n    return null;\n}\n\n// Pass on only what the http request node needs.\nreturn { url: baseUrl + '/e' };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// youless-http-reader · Schedule (runs once when the flow starts)\n// ------------------------------------------------------------\n// Starts the automatic polling clock.\n//\n// - INTERVAL_MIN sets how many minutes there are between readings.\n//   The clock is aligned to wall-clock time: with 5 minutes it fires\n//   at :00, :05, :10 and so on. This matches the cron setting\n//   \"*/5 0-23 * * *\" used by the original flows.\n// - READ_ON_START = true reads once right after a deploy, like\n//   \"inject once\" did in the original flows.\n//\n// Note: alignment is calculated from midnight UTC. For intervals that\n// divide an hour evenly (1, 2, 5, 10, 15, 30, 60) this is identical\n// to local clock time in the Netherlands.\n// ============================================================\n\nconst intervalMin = Number(env.get('INTERVAL_MIN'));\nconst readOnStart = env.get('READ_ON_START') === true || env.get('READ_ON_START') === 'true';\n\nif (!Number.isFinite(intervalMin) || intervalMin <= 0) {\n    node.error('INTERVAL_MIN must be a positive number, got: ' + env.get('INTERVAL_MIN'));\n    node.status({ fill: 'red', shape: 'ring', text: 'invalid interval' });\n    return;\n}\n\nconst intervalMs = intervalMin * 60 * 1000;\n\n// Send a \"start reading\" message to the next node.\n// The \"On Message\" code of this node then fills in msg.url.\nfunction startReading() {\n    node.send({ payload: 'schedule', tick: true });\n}\n\n// Schedule the next reading exactly on the next multiple of the interval.\nfunction scheduleNext() {\n    const now = Date.now();\n    const waitMs = intervalMs - (now % intervalMs);\n    const timer = setTimeout(() => {\n        startReading();\n        scheduleNext();\n    }, waitMs);\n    context.set('timer', timer);\n}\n\nif (readOnStart) {\n    // Short delay so the rest of the flow is ready first.\n    context.set('startTimer', setTimeout(startReading, 100));\n}\nscheduleNext();\n",
+        "finalize": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// youless-http-reader · Stop the schedule\n// ------------------------------------------------------------\n// Runs on redeploy or when Node-RED stops. Clears the clock so\n// two clocks can never run at the same time.\n// ============================================================\nclearTimeout(context.get('timer'));\nclearTimeout(context.get('startTimer'));\n",
+        "libs": [],
+        "x": 210,
+        "y": 80,
+        "wires": [
+            [
+                "a1d0b0000000b020"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0b0000000b020",
+        "type": "http request",
+        "z": "a1d0b0000000b001",
+        "name": "2 · GET /e",
+        "method": "GET",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 420,
+        "y": 80,
+        "wires": [
+            [
+                "a1d0b0000000b030"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0b0000000b030",
+        "type": "function",
+        "z": "a1d0b0000000b001",
+        "name": "3 · parse to MeterReading",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// Settings from the web page (shared by all readers)\n// ------------------------------------------------------------\n// build.py places this code in front of every reader. It lets a reader\n// use the values entered on the settings page\n// (http://<node-red>:1880/energy-adapters), and fall back to the\n// subflow setting when the page has no value.\n//\n// Saved settings live in global context under \"energyAdapters\":\n//   { broker: {...}, adapters: { <ADAPTER_ID>: { siteId, meterId, deviceUrl } },\n//     registry: { <ADAPTER_ID>: { reader, fields, lastSeen } } }\n//\n// ADAPTER_ID is a subflow setting that names this adapter instance, e.g.\n// \"youless-demo0001\". Copies of an adapter tab need their own ADAPTER_ID.\n// ============================================================\n\n// Value for this adapter: the settings page first, then the subflow setting.\nfunction adapterSetting(key, envName) {\n    const all = global.get('energyAdapters') || {};\n    const own = (all.adapters || {})[String(env.get('ADAPTER_ID') || '')] || {};\n    const fromPage = own[key];\n    if (fromPage !== undefined && fromPage !== null && String(fromPage).trim() !== '') {\n        return String(fromPage).trim();\n    }\n    return String(env.get(envName) || '').trim();\n}\n\n// Tell the settings page that this adapter exists and which fields it has.\n// Called on every run; writes at most once a minute.\nfunction registerAdapter(reader, fields) {\n    const id = String(env.get('ADAPTER_ID') || '').trim();\n    if (!id) return;\n    const all = global.get('energyAdapters') || {};\n    const registry = all.registry || {};\n    const now = Date.now();\n    const known = registry[id];\n    if (known && known.reader === reader && now - (known.lastSeen || 0) < 60000) return;\n    registry[id] = {\n        reader: reader,\n        fields: fields,\n        lastSeen: now,\n        defaults: { siteId: String(env.get('SITE_ID') || ''), meterId: String(env.get('METER_ID') || ''), deviceUrl: String(env.get('DEVICE_URL') || '') }\n    };\n    all.registry = registry;\n    global.set('energyAdapters', all);\n}\n\n\n// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// youless-http-reader · Step 3: parse, normalise, validate\n// ------------------------------------------------------------\n// ALL knowledge about the YouLess lives here. After this node only\n// the MeterReading contract exists; a writer never needs to know\n// anything about the YouLess.\n//\n// What the YouLess returns on /e (relevant fields):\n//   p1  = import meter reading, tariff 1 = low/off-peak   [kWh]\n//   p2  = import meter reading, tariff 2 = normal/peak    [kWh]\n//   n1  = export meter reading, tariff 1 = low/off-peak   [kWh]\n//   n2  = export meter reading, tariff 2 = normal/peak    [kWh]\n//   pwr = current net power [W]; negative when exporting\n//   gas = gas meter reading [m³] (only if a gas meter is connected)\n//\n// Differences from the original flow:\n//   - One message from start to end: no flow variables and no fixed\n//     5-second wait. Meter readings and timestamp can never come from\n//     different requests.\n//   - If a meter reading is missing, NOTHING is sent (the original\n//     flow silently sent 0).\n//   - The timestamp is the moment of reading, not the moment the\n//     clock fired.\n// ============================================================\n\n// ---------- Helpers ----------\n\n// Time for the status text, e.g. \"11:35\".\nfunction clock() {\n    return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });\n}\n\n// Convert a value to a number. Returns undefined if that fails, so\n// empty values, null or text never silently become 0.\nfunction toNumber(value) {\n    if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;\n    if (typeof value === 'string' && value.trim() !== '') {\n        const n = Number(value.trim());\n        return Number.isFinite(n) ? n : undefined;\n    }\n    return undefined;\n}\n\n// Round to 3 decimals (1 Wh), like the original flow.\nfunction round3(value) {\n    return Math.round(value * 1000) / 1000;\n}\n\n// Report a problem: red status in the editor + warning in the log.\nfunction fail(text) {\n    node.status({ fill: 'red', shape: 'ring', text: text + ' · ' + clock() });\n    node.warn(text);\n    return null;\n}\n\n// ---------- 1. Check the YouLess response ----------\n\nif (msg.statusCode !== 200) {\n    // On a network error the http request node puts the error code in\n    // statusCode and the error text in payload. The next scheduled\n    // reading simply tries again.\n    return fail('YouLess not reachable (' + (msg.statusCode || 'no connection') + ')');\n}\n\nlet data;\ntry {\n    const raw = typeof msg.payload === 'string' ? JSON.parse(msg.payload) : msg.payload;\n    // The YouLess returns a list with one object: [ { ... } ]\n    data = Array.isArray(raw) ? raw[0] : raw;\n} catch (err) {\n    return fail('YouLess response is not valid JSON');\n}\n\nif (!data || typeof data !== 'object') {\n    return fail('YouLess response contains no readings');\n}\n\n// ---------- 2. Read and check the meter readings ----------\n\nconst p1 = toNumber(data.p1);\nconst p2 = toNumber(data.p2);\nconst n1 = toNumber(data.n1);\nconst n2 = toNumber(data.n2);\n\nconst invalid = [['p1', p1], ['p2', p2], ['n1', n1], ['n2', n2]]\n    .filter(([, value]) => value === undefined || value < 0)\n    .map(([name]) => name);\n\nif (invalid.length > 0) {\n    return fail('Invalid meter reading: ' + invalid.join(', '));\n}\n\n// ---------- 3. Settings for this metering point ----------\n\n// From the settings page, else the subflow settings (shared/settings.js).\nregisterAdapter('youless-http-reader', ['deviceUrl', 'siteId', 'meterId']);\nconst siteId = adapterSetting('siteId', 'SITE_ID');\nconst meterId = adapterSetting('meterId', 'METER_ID');\n\nif (!siteId || !meterId) {\n    return fail('SITE_ID or METER_ID not set');\n}\n\n// ---------- 4. Map to the MeterReading contract ----------\n\nconst reading = {\n    schemaVersion: 1,\n    siteId: siteId,\n    meterId: meterId,\n    source: 'youless-http',\n    // ISO 8601 in UTC (\"Z\"). The writer converts it to whatever\n    // format the target needs.\n    timestamp: new Date().toISOString(),\n\n    // Total meter readings (contract: always cumulative, never a delta).\n    energyImportKWh: round3(p1 + p2),\n    energyExportKWh: round3(n1 + n2),\n\n    // Meter readings per tariff. T1 = low/off-peak, T2 = normal/peak (DSMR).\n    energyImportT1KWh: round3(p1),\n    energyImportT2KWh: round3(p2),\n    energyExportT1KWh: round3(n1),\n    energyExportT2KWh: round3(n2)\n};\n\n// Current power: the YouLess gives one signed net value.\n// The contract has no negative power, so split into import and export.\nconst pwr = toNumber(data.pwr);\nif (pwr !== undefined) {\n    reading.powerImportW = Math.max(pwr, 0);\n    reading.powerExportW = Math.max(-pwr, 0);\n}\n\n// Gas does not fit MeterReading (yet), so it goes into \"extra\".\nconst gas = toNumber(data.gas);\nif (gas !== undefined) {\n    reading.extra = { gasM3: round3(gas) };\n}\n\n// ---------- 5. Check: meter readings must not decrease ----------\n// A decrease points to a meter replacement or a dongle fault. The\n// message is still sent (otherwise it would stay blocked forever\n// after a meter replacement), but the problem is reported clearly.\nconst lastImport = context.get('lastImport');\nconst lastExport = context.get('lastExport');\nif (lastImport !== undefined && reading.energyImportKWh < lastImport) {\n    node.warn('Import meter reading decreased: ' + lastImport + ' -> ' + reading.energyImportKWh + ' kWh');\n}\nif (lastExport !== undefined && reading.energyExportKWh < lastExport) {\n    node.warn('Export meter reading decreased: ' + lastExport + ' -> ' + reading.energyExportKWh + ' kWh');\n}\ncontext.set('lastImport', reading.energyImportKWh);\ncontext.set('lastExport', reading.energyExportKWh);\n\n// ---------- 6. Output ----------\n\nnode.status({ fill: 'green', shape: 'dot', text: reading.energyImportKWh + ' kWh in · ' + clock() });\n\n// New message, so no HTTP data (headers, url) leaks to the writer.\n// Only the contract is passed on.\nreturn { payload: reading };\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 630,
+        "y": 80,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "a1d0b0000000b040",
+        "type": "status",
+        "z": "a1d0b0000000b001",
+        "name": "",
+        "scope": [
+            "a1d0b0000000b010",
+            "a1d0b0000000b030"
+        ],
+        "x": 630,
+        "y": 160,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "a1d0c0000000c001",
+        "type": "subflow",
+        "name": "mqtt-kinheimv0-writer",
+        "info": "**Writer** · translates a `MeterReading` into the current ECO-Kinheim production format (`site_id`, `meter_id`, `imp_low_kwh`, ..., `timestamp` in nanoseconds) and publishes it over MQTT.\n\nRequires the tariff fields `energyImportT1KWh`, `energyImportT2KWh`, `energyExportT1KWh`, `energyExportT2KWh`.\n\n### Settings\n- **MQTT_TOPIC**: default `energy`\n- **MQTT_QOS**: default 2 (as in production)\n- **JITTER_MIN_S / JITTER_MAX_S**: random wait before publishing\n\nBroker: the *HiveMQ-Kinheim* node.",
+        "category": "energy adapters",
+        "in": [
+            {
+                "x": 60,
+                "y": 80,
+                "wires": [
+                    {
+                        "id": "a1d0c0000000c010"
+                    }
+                ]
+            }
+        ],
+        "out": [],
+        "env": [
+            {
+                "name": "MQTT_TOPIC",
+                "type": "str",
+                "value": "energy",
+                "ui": {
+                    "label": {
+                        "en-US": "MQTT topic"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "str",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "MQTT_QOS",
+                "type": "num",
+                "value": "2",
+                "ui": {
+                    "label": {
+                        "en-US": "QoS (0, 1 or 2)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "num",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "JITTER_MIN_S",
+                "type": "num",
+                "value": "1",
+                "ui": {
+                    "label": {
+                        "en-US": "Jitter minimum (s)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "num",
+                            "env"
+                        ]
+                    }
+                }
+            },
+            {
+                "name": "JITTER_MAX_S",
+                "type": "num",
+                "value": "5",
+                "ui": {
+                    "label": {
+                        "en-US": "Jitter maximum (s)"
+                    },
+                    "type": "input",
+                    "opts": {
+                        "types": [
+                            "num",
+                            "env"
+                        ]
+                    }
+                }
+            }
+        ],
+        "meta": {
+            "module": "mqtt-kinheimv0-writer",
+            "version": "1.0.0",
+            "desc": "**Writer** · translates a `MeterReading` into the current ECO-Kinheim production format (`site_id`, `meter_id`, `imp_low_kwh`, ..., `timestamp` in nanoseconds) and publishes it over MQTT.",
+            "license": ""
+        },
+        "color": "#D8BFD8",
+        "icon": "node-red/bridge.svg",
+        "status": {
+            "x": 780,
+            "y": 160,
+            "wires": [
+                {
+                    "id": "a1d0c0000000c040",
+                    "port": 0
+                }
+            ]
+        }
+    },
+    {
+        "id": "a1d0c0000000c010",
+        "type": "function",
+        "z": "a1d0c0000000c001",
+        "name": "1 · translate to kinheim-v0",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// mqtt-kinheimv0-writer · Translate to the production format\n// ------------------------------------------------------------\n// Turns a MeterReading into exactly the message the original flows\n// sent, so everything listening on topic \"energy\" keeps working:\n//\n//   {\n//     \"site_id\":      \"demo0001\",\n//     \"meter_id\":     \"mtr01\",\n//     \"imp_low_kwh\":  1234.567,\n//     \"imp_high_kwh\": 2345.678,\n//     \"exp_low_kwh\":  345.678,\n//     \"exp_high_kwh\": 456.789,\n//     \"timestamp\":    \"1765189500000000000\"   (nanoseconds, as a string)\n//   }\n//\n// This writer knows ONLY the MeterReading contract. There is no\n// knowledge of YouLess, HomeWizard or P1 here; every reader that\n// delivers the contract with tariff fields works with this writer.\n// ============================================================\n\nconst HIGHEST_SCHEMA_VERSION = 1;\n\nconst r = msg.payload;\n\n// Report a problem and send nothing.\nfunction reject(text) {\n    node.status({ fill: 'red', shape: 'ring', text: text });\n    node.warn(text);\n    return null;\n}\n\n// ---------- 1. Check the contract ----------\n\nif (!r || typeof r !== 'object') {\n    return reject('No MeterReading received');\n}\nif (!Number.isInteger(r.schemaVersion) || r.schemaVersion > HIGHEST_SCHEMA_VERSION) {\n    return reject('Unknown schemaVersion: ' + r.schemaVersion);\n}\nif (!r.siteId || !r.meterId) {\n    return reject('siteId or meterId missing');\n}\n\nconst ms = Date.parse(r.timestamp);\nif (!Number.isFinite(ms)) {\n    return reject('Invalid timestamp: ' + r.timestamp);\n}\n\n// This format needs the readings per tariff. A reader that only\n// delivers totals cannot be used with this writer.\nconst tariffFields = ['energyImportT1KWh', 'energyImportT2KWh', 'energyExportT1KWh', 'energyExportT2KWh'];\nconst missing = tariffFields.filter(f => typeof r[f] !== 'number');\nif (missing.length > 0) {\n    return reject('Tariff fields missing: ' + missing.join(', '));\n}\n\n// ---------- 2. Translate to the production format ----------\n\n// Time in nanoseconds as a 19-digit string. BigInt is needed because\n// a number this large does not fit exactly in a normal JavaScript number.\nconst timestampNs = (BigInt(ms) * 1000000n).toString();\n\nmsg.payload = {\n    site_id:      r.siteId,\n    meter_id:     r.meterId,\n    imp_low_kwh:  r.energyImportT1KWh,\n    imp_high_kwh: r.energyImportT2KWh,\n    exp_low_kwh:  r.energyExportT1KWh,\n    exp_high_kwh: r.energyExportT2KWh,\n    timestamp:    timestampNs\n};\n\n// ---------- 3. MQTT settings ----------\n// The mqtt out node in this subflow has no topic or QoS of its own;\n// it uses what is set here.\n\nmsg.topic = String(env.get('MQTT_TOPIC') || 'energy');\nmsg.qos = Number(env.get('MQTT_QOS'));\nmsg.retain = false; // never retain measurements on the broker\n\n// ---------- 4. Jitter ----------\n// All sites read at the same moment. A random wait prevents them\n// from all arriving at the broker at once.\nconst minMs = Number(env.get('JITTER_MIN_S')) * 1000;\nconst maxMs = Number(env.get('JITTER_MAX_S')) * 1000;\nmsg.delay = Math.round(minMs + Math.random() * Math.max(maxMs - minMs, 0));\n\nnode.status({ fill: 'green', shape: 'dot', text: 'to ' + msg.topic + ' · ' + new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' }) });\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 220,
+        "y": 80,
+        "wires": [
+            [
+                "a1d0c0000000c020"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0c0000000c020",
+        "type": "delay",
+        "z": "a1d0c0000000c001",
+        "name": "2 · jitter (msg.delay)",
+        "pauseType": "delayv",
+        "timeout": "1",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 450,
+        "y": 80,
+        "wires": [
+            [
+                "a1d0c0000000c030"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0c0000000c030",
+        "type": "mqtt out",
+        "z": "a1d0c0000000c001",
+        "name": "3 · publish",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "application/json",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "54cd1d750c5df866",
+        "x": 660,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "a1d0c0000000c040",
+        "type": "status",
+        "z": "a1d0c0000000c001",
+        "name": "",
+        "scope": [
+            "a1d0c0000000c010"
+        ],
+        "x": 630,
+        "y": 160,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "b2e0a00000000001",
+        "type": "tab",
+        "label": "youless-http-to-mqtt-kinheimv0",
+        "disabled": false,
+        "info": "Reads a YouLess LS120 on the P1 port over the local network (http://<youless>/e).\n\n**Setup:** deploy, then open http://<node-red>:1880/energy-adapters and fill in the MQTT broker, site ID and meter ID and the device address. Nothing is sent until the site ID is set.\n\nDocs: nodered/adapters/youless-http-to-mqtt-kinheimv0/README.md in the energy-adapters repository.",
+        "env": []
+    },
+    {
+        "id": "b2e0a00000000002",
+        "type": "comment",
+        "z": "b2e0a00000000001",
+        "name": "START HERE: 1 Deploy · 2 open http://<node-red>:1880/energy-adapters · 3 fill in the MQTT broker, the YouLess address (http://…), site ID and meter ID · 4 Save",
+        "info": "This tab is wiring only. All logic lives in the subflows.\nSettings: http://<node-red>:1880/energy-adapters, or double-click a subflow node.",
+        "x": 290,
+        "y": 60,
+        "wires": []
+    },
+    {
+        "id": "b2e0a00000000010",
+        "type": "subflow:a1d0b0000000b001",
+        "z": "b2e0a00000000001",
+        "name": "YouLess",
+        "env": [
+            {
+                "name": "ADAPTER_ID",
+                "value": "youless-1",
+                "type": "str"
+            },
+            {
+                "name": "DEVICE_URL",
+                "value": "",
+                "type": "str"
+            },
+            {
+                "name": "INTERVAL_MIN",
+                "value": "5",
+                "type": "num"
+            },
+            {
+                "name": "READ_ON_START",
+                "value": "true",
+                "type": "bool"
+            },
+            {
+                "name": "SITE_ID",
+                "value": "",
+                "type": "str"
+            },
+            {
+                "name": "METER_ID",
+                "value": "mtr01",
+                "type": "str"
+            }
+        ],
+        "x": 190,
+        "y": 140,
+        "wires": [
+            [
+                "b2e0a00000000020",
+                "b2e0a00000000040"
+            ]
+        ]
+    },
+    {
+        "id": "b2e0a00000000020",
+        "type": "subflow:a1d0c0000000c001",
+        "z": "b2e0a00000000001",
+        "name": "ECO-Kinheim (energy)",
+        "env": [
+            {
+                "name": "MQTT_TOPIC",
+                "value": "energy",
+                "type": "str"
+            },
+            {
+                "name": "MQTT_QOS",
+                "value": "2",
+                "type": "num"
+            },
+            {
+                "name": "JITTER_MIN_S",
+                "value": "1",
+                "type": "num"
+            },
+            {
+                "name": "JITTER_MAX_S",
+                "value": "5",
+                "type": "num"
+            }
+        ],
+        "x": 500,
+        "y": 140,
+        "wires": []
+    },
+    {
+        "id": "b2e0a00000000040",
+        "type": "debug",
+        "z": "b2e0a00000000001",
+        "name": "show MeterReading",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 500,
+        "y": 260,
+        "wires": []
+    },
+    {
+        "id": "b2e0a00000000050",
+        "type": "inject",
+        "z": "b2e0a00000000001",
+        "name": "read now (test)",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 170,
+        "y": 220,
+        "wires": [
+            [
+                "b2e0a00000000010"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005001",
+        "type": "tab",
+        "label": "energy-adapters settings",
+        "disabled": false,
+        "info": "Settings page for all energy adapters on this Node-RED:\n\n**http://<node-red>:1880/energy-adapters**\n\nProtect it with `httpNodeAuth` in settings.js, and enable a persistent context store so the settings survive a restart. See nodered/README.md.",
+        "env": []
+    },
+    {
+        "id": "a1d0500000005002",
+        "type": "comment",
+        "z": "a1d0500000005001",
+        "name": "Settings page: http://<node-red>:1880/energy-adapters (protect with httpNodeAuth)",
+        "info": "",
+        "x": 330,
+        "y": 40,
+        "wires": []
+    },
+    {
+        "id": "a1d0500000005010",
+        "type": "http in",
+        "z": "a1d0500000005001",
+        "name": "GET settings page",
+        "url": "/energy-adapters",
+        "method": "get",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 150,
+        "y": 100,
+        "wires": [
+            [
+                "a1d0500000005011"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005011",
+        "type": "function",
+        "z": "a1d0500000005001",
+        "name": "render page",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// Settings page · GET /energy-adapters\n// ------------------------------------------------------------\n// Builds a small HTML form with:\n//   - the MQTT broker (host, port, TLS, username, password, client ID)\n//   - per adapter on this Node-RED: device address (if it has one),\n//     site ID and meter ID\n//\n// Adapters appear here by themselves: every reader registers itself\n// (shared/settings.js) when it runs.\n//\n// The broker password is never sent back to the browser: the field is\n// always empty and only shows whether a password is saved.\n// ============================================================\n\nconst all = global.get('energyAdapters') || {};\nconst broker = all.broker || {};\nconst adapters = all.adapters || {};\nconst registry = all.registry || {};\n\n// Escape text for use in HTML.\nfunction esc(value) {\n    return String(value === undefined || value === null ? '' : value)\n        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n        .replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\n}\n\nfunction field(name, label, value, opts) {\n    const o = opts || {};\n    return `<label>${esc(label)}<input name=\"${esc(name)}\" type=\"${o.type || 'text'}\" value=\"${esc(value)}\"` +\n        `${o.placeholder ? ` placeholder=\"${esc(o.placeholder)}\"` : ''}${o.pattern ? ` pattern=\"${o.pattern}\"` : ''}` +\n        `${o.required ? ' required' : ''} autocomplete=\"off\"></label>`;\n}\n\nconst LABELS = { deviceUrl: 'Device address (URL)', siteId: 'Site ID', meterId: 'Meter ID' };\nconst HINTS = { deviceUrl: 'http://192.0.2.11', siteId: 'demo0001', meterId: 'mtr01' };\n\nconst ids = Object.keys(registry).sort();\nconst adapterSections = ids.length === 0\n    ? '<p class=\"note\">No adapters have run yet. Deploy an adapter tab and reload this page in a minute.</p>'\n    : ids.map(id => {\n        const reg = registry[id];\n        const saved = adapters[id] || {};\n        const seen = reg.lastSeen ? new Date(reg.lastSeen).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam' }) : 'never';\n        const inputs = (reg.fields || []).map(f => field(`${id}__${f}`, LABELS[f] || f, saved[f],\n            { placeholder: (reg.defaults || {})[f] || HINTS[f], pattern: f === 'deviceUrl' ? 'https?://.+' : '' })).join('');\n        return `<fieldset><legend>${esc(id)}</legend><p class=\"note\">${esc(reg.reader)} · last active ${esc(seen)}. ` +\n            `An empty field uses the subflow setting (shown grey).</p>${inputs}</fieldset>`;\n    }).join('');\n\nconst saved = msg.req && msg.req.query && msg.req.query.saved === '1';\nconst error = msg.req && msg.req.query && msg.req.query.error;\n\nmsg.payload = `<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Energy adapters · settings</title>\n<style>\n body{font-family:system-ui,sans-serif;max-width:560px;margin:24px auto;padding:0 16px;color:#222}\n h1{font-size:1.4em} fieldset{border:1px solid #ccc;border-radius:8px;margin:16px 0;padding:8px 16px 16px}\n legend{font-weight:600;padding:0 6px} label{display:block;margin-top:12px;font-size:.9em}\n input[type=text],input[type=password],input[type=number]{display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:4px;border:1px solid #bbb;border-radius:6px;font-size:1em}\n .row{display:flex;gap:8px;align-items:center;margin-top:12px} .row input{width:auto;margin:0}\n .note{color:#666;font-size:.85em;margin:4px 0} .ok{background:#e6f4ea;padding:8px 12px;border-radius:6px}\n .err{background:#fce8e6;padding:8px 12px;border-radius:6px}\n button{margin-top:16px;padding:10px 20px;font-size:1em;border:0;border-radius:6px;background:#2b6cb0;color:#fff;cursor:pointer}\n</style></head><body>\n<h1>Energy adapters · settings</h1>\n${saved ? '<p class=\"ok\">Saved. The MQTT connection is renewed with the new settings.</p>' : ''}\n${error ? `<p class=\"err\">Not saved: ${esc(error)}</p>` : ''}\n<form method=\"post\" action=\"energy-adapters\">\n<fieldset><legend>MQTT broker</legend>\n${field('broker_host', 'Host', broker.host, { placeholder: 'broker.example.com' })}\n${field('broker_port', 'Port', broker.port, { type: 'number', placeholder: '8883' })}\n<div class=\"row\"><input type=\"checkbox\" name=\"broker_tls\" value=\"1\"${broker.tls === false ? '' : ' checked'}><span>TLS (encrypted, port 8883)</span></div>\n${field('broker_username', 'Username', broker.username)}\n${field('broker_password', 'Password', '', { type: 'password', placeholder: broker.password ? 'saved - leave empty to keep' : 'not set' })}\n<div class=\"row\"><input type=\"checkbox\" name=\"broker_password_clear\" value=\"1\"><span>Remove the saved password</span></div>\n${field('broker_clientid', 'Client ID (unique per Node-RED)', broker.clientid, { placeholder: 'kinheim-demo0001' })}\n<p class=\"note\">Empty host: the broker node's own settings in the editor are used.</p>\n</fieldset>\n${adapterSections}\n<button type=\"submit\">Save</button>\n</form>\n<p class=\"note\">Settings are stored in Node-RED's global context. Enable a persistent context store, or they are lost when Node-RED restarts (see the README).</p>\n</body></html>`;\n\nmsg.headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };\nmsg.statusCode = 200;\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 100,
+        "wires": [
+            [
+                "a1d0500000005012"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005012",
+        "type": "http response",
+        "z": "a1d0500000005001",
+        "name": "",
+        "statusCode": "",
+        "headers": {},
+        "x": 690,
+        "y": 100,
+        "wires": []
+    },
+    {
+        "id": "a1d0500000005020",
+        "type": "http in",
+        "z": "a1d0500000005001",
+        "name": "POST settings",
+        "url": "/energy-adapters",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 140,
+        "y": 180,
+        "wires": [
+            [
+                "a1d0500000005021"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005021",
+        "type": "function",
+        "z": "a1d0500000005001",
+        "name": "check and save",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// Settings page · POST /energy-adapters\n// ------------------------------------------------------------\n// Checks and saves the form, then:\n//   output 1: redirect back to the page (\"Saved\" or an error)\n//   output 2: MQTT control message to reconnect the broker with the\n//             new settings (only when the broker settings changed)\n//\n// Rules:\n//   - An empty password field keeps the saved password.\n//   - An empty adapter field means: use the subflow setting.\n//   - Nothing is saved when a value is invalid.\n// ============================================================\n\nconst form = msg.payload || {};\nconst all = global.get('energyAdapters') || {};\nconst oldBroker = all.broker || {};\nconst registry = all.registry || {};\n\nfunction text(name) {\n    return String(form[name] === undefined ? '' : form[name]).trim();\n}\n\nfunction redirect(query) {\n    return [{ statusCode: 303, headers: { Location: 'energy-adapters?' + query, 'Cache-Control': 'no-store' }, payload: '', req: msg.req, res: msg.res }, null];\n}\n\nfunction reject(reason) {\n    node.warn('Settings not saved: ' + reason);\n    return redirect('error=' + encodeURIComponent(reason));\n}\n\n// ---------- Broker ----------\nconst broker = {\n    host: text('broker_host'),\n    port: text('broker_port') === '' ? '' : Number(text('broker_port')),\n    tls: form.broker_tls === '1',\n    username: text('broker_username'),\n    clientid: text('broker_clientid'),\n    password: oldBroker.password || ''\n};\nif (form.broker_password_clear === '1') broker.password = '';\nif (text('broker_password') !== '') broker.password = String(form.broker_password);   // not trimmed: spaces can be part of a password\n\nif (broker.host && !/^[A-Za-z0-9.-]+$/.test(broker.host)) return reject('broker host may only contain letters, digits, dots and hyphens');\nif (broker.port !== '' && !(Number.isInteger(broker.port) && broker.port > 0 && broker.port < 65536)) return reject('broker port must be 1-65535');\n\n// ---------- Adapters ----------\nconst ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;\nconst adapters = {};\nfor (const id of Object.keys(registry)) {\n    const values = {};\n    for (const f of registry[id].fields || []) {\n        const v = text(`${id}__${f}`);\n        if (v === '') continue;   // empty: use the subflow setting\n        if (f === 'deviceUrl' && !/^https?:\\/\\/[^\\s\"'<>]+$/.test(v)) return reject(`${id}: device address must start with http:// or https://`);\n        if ((f === 'siteId' || f === 'meterId') && !ID_PATTERN.test(v)) return reject(`${id}: ${f} may only contain letters, digits, - and _ (max 32)`);\n        values[f] = v;\n    }\n    adapters[id] = values;\n}\n\n// ---------- Save ----------\nall.broker = broker;\nall.adapters = adapters;\nglobal.set('energyAdapters', all);\n\n// ---------- Reconnect the broker if its settings changed ----------\nconst keys = ['host', 'port', 'tls', 'username', 'password', 'clientid'];\nconst changed = keys.some(k => String(oldBroker[k] === undefined ? '' : oldBroker[k]) !== String(broker[k]));\nlet control = null;\nif (changed && broker.host) {\n    control = { action: 'connect', broker: { broker: broker.host, force: true } };\n    if (broker.port !== '') control.broker.port = broker.port;\n    control.broker.usetls = broker.tls;\n    if (broker.username) control.broker.username = broker.username;\n    if (broker.password) control.broker.password = broker.password;\n    if (broker.clientid) control.broker.clientid = broker.clientid;\n}\n\nnode.status({ fill: 'green', shape: 'dot', text: 'saved ' + new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/Amsterdam' }) });\nconst [response] = redirect('saved=1');\nreturn [response, control];\n",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 360,
+        "y": 180,
+        "wires": [
+            [
+                "a1d0500000005022"
+            ],
+            [
+                "a1d0500000005030"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005022",
+        "type": "http response",
+        "z": "a1d0500000005001",
+        "name": "",
+        "statusCode": "",
+        "headers": {},
+        "x": 690,
+        "y": 160,
+        "wires": []
+    },
+    {
+        "id": "a1d0500000005023",
+        "type": "inject",
+        "z": "a1d0500000005001",
+        "name": "on start",
+        "props": [
+            {
+                "p": "payload"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": "3",
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 140,
+        "y": 260,
+        "wires": [
+            [
+                "a1d0500000005024"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005024",
+        "type": "function",
+        "z": "a1d0500000005001",
+        "name": "apply saved broker settings",
+        "func": "// SPDX-License-Identifier: AGPL-3.0-only\n// SPDX-FileCopyrightText: 2026 Fred de Borst and contributors\n// See NOTICE.md for additional terms.\n// ============================================================\n// Settings · apply the saved broker settings after (re)start\n// ------------------------------------------------------------\n// Triggered once, a few seconds after deploy or Node-RED start. If\n// broker settings were saved on the settings page, the shared broker\n// node \"HiveMQ-Kinheim\" is reconnected with them. Without saved\n// settings, nothing happens and the broker node's own settings apply.\n// ============================================================\n\nconst broker = (global.get('energyAdapters') || {}).broker || {};\nif (!broker.host) {\n    node.status({ fill: 'grey', shape: 'ring', text: 'using the broker node settings' });\n    return null;\n}\n\nconst control = { action: 'connect', broker: { broker: broker.host, usetls: broker.tls !== false, force: true } };\nif (broker.port) control.broker.port = broker.port;\nif (broker.username) control.broker.username = broker.username;\nif (broker.password) control.broker.password = broker.password;\nif (broker.clientid) control.broker.clientid = broker.clientid;\n\nnode.status({ fill: 'green', shape: 'dot', text: 'connecting to ' + broker.host });\nreturn control;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 380,
+        "y": 260,
+        "wires": [
+            [
+                "a1d0500000005030"
+            ]
+        ]
+    },
+    {
+        "id": "a1d0500000005030",
+        "type": "mqtt out",
+        "z": "a1d0500000005001",
+        "name": "broker control (connect only, never publishes)",
+        "topic": "",
+        "qos": "",
+        "retain": "",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "54cd1d750c5df866",
+        "x": 720,
+        "y": 220,
+        "wires": []
+    },
+    {
+        "id": "54cd1d750c5df866",
+        "type": "mqtt-broker",
+        "name": "HiveMQ-Kinheim",
+        "broker": "set-your-broker-on-the-settings-page.invalid",
+        "port": "8883",
+        "tls": "2982b7a702383c52",
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": true,
+        "protocolVersion": "5",
+        "keepalive": "60",
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "2982b7a702383c52",
+        "type": "tls-config",
+        "name": "",
+        "cert": "",
+        "key": "",
+        "ca": "",
+        "certname": "",
+        "keyname": "",
+        "caname": "",
+        "servername": "",
+        "verifyservercert": true,
+        "alpnprotocol": ""
+    }
+]

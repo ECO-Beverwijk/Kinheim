@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+#
+# Tests for energy-adapters/ (Node-RED, ESPHome, Python, shared contracts and fixtures).
+# Runs only when something under energy-adapters/ changes.
+name: energy-adapters
+
+on:
+  push:
+    paths: ["energy-adapters/**", ".github/workflows/energy-adapters.yml"]
+  pull_request:
+    paths: ["energy-adapters/**", ".github/workflows/energy-adapters.yml"]
+
+defaults:
+  run:
+    working-directory: energy-adapters
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install jsonschema
+      - run: python3 scripts/validate_fixtures.py
+
+  nodered:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm test
+      - name: nodered/dist is rebuilt from src/
+        run: |
+          python3 nodered/build.py
+          git diff --exit-code nodered/dist || (echo "Run 'npm run build' and commit nodered/dist/" && exit 1)
+
+  esphome-helpers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm run test:esphome
+
+  esphome-build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        adapter: [p1-serial-to-mqtt-kinheimv0, homewizard-http-to-mqtt-kinheimv0]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install esphome
+      - name: Dummy device keys (CI only)
+        run: cp esphome/secrets.yaml.example esphome/adapters/secrets.yaml
+      - run: esphome config esphome/adapters/${{ matrix.adapter }}.yaml
+      - run: esphome compile esphome/adapters/${{ matrix.adapter }}.yaml
+
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    defaults:
+      run:
+        working-directory: energy-adapters/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests
+      - run: pytest

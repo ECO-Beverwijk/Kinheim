@@ -1,0 +1,133 @@
+{
+  "_comment": "Messages as sent by node-red-contrib-home-assistant-websocket \"events: state\" nodes, in order. Entity IDs as in the DSMR integration.",
+  "entities": {
+    "ENTITY_IMPORT_T1": "sensor.electricity_meter_energy_consumption_tarif_1",
+    "ENTITY_IMPORT_T2": "sensor.electricity_meter_energy_consumption_tarif_2",
+    "ENTITY_EXPORT_T1": "sensor.electricity_meter_energy_production_tarif_1",
+    "ENTITY_EXPORT_T2": "sensor.electricity_meter_energy_production_tarif_2",
+    "ENTITY_POWER_NET": "",
+    "ENTITY_POWER_IMPORT": "sensor.electricity_meter_power_consumption",
+    "ENTITY_POWER_EXPORT": "sensor.electricity_meter_power_production",
+    "ENTITY_GAS": "sensor.gas_meter_gas_consumption"
+  },
+  "messages": [
+    {
+      "topic": "sensor.electricity_meter_energy_consumption_tarif_1",
+      "payload": "3012.456",
+      "data": {
+        "entity_id": "sensor.electricity_meter_energy_consumption_tarif_1",
+        "old_state": null,
+        "new_state": {
+          "entity_id": "sensor.electricity_meter_energy_consumption_tarif_1",
+          "state": "3012.456",
+          "attributes": {
+            "unit_of_measurement": "kWh"
+          }
+        }
+      }
+    },
+    {
+      "topic": "sensor.electricity_meter_energy_consumption_tarif_2",
+      "payload": "2789111",
+      "data": {
+        "entity_id": "sensor.electricity_meter_energy_consumption_tarif_2",
+        "old_state": null,
+        "new_state": {
+          "entity_id": "sensor.electricity_meter_energy_consumption_tarif_2",
+          "state": "2789111",
+          "attributes": {
+            "unit_of_measurement": "Wh"
+          }
+        }
+      }
+    },
+    {
+      "topic": "sensor.electricity_meter_energy_production_tarif_1",
+      "payload": "512.7",
+      "data": {
+        "entity_id": "sensor.electricity_meter_energy_production_tarif_1",
+        "old_state": null,
+        "new_state": {
+          "entity_id": "sensor.electricity_meter_energy_production_tarif_1",
+          "state": "512.7",
+          "attributes": {
+            "unit_of_measurement": "kWh"
+          }
+        }
+      }
+    },
+    {
+      "topic": "sensor.electricity_meter_energy_production_tarif_2",
+      "payload": "1204.3",
+      "data": {
+        "entity_id": "sensor.electricity_meter_energy_production_tarif_2",
+        "old_state": null,
+        "new_state": {
+          "entity_id": "sensor.electricity_meter_energy_production_tarif_2",
+          "state": "1204.3",
+          "attributes": {
+            "unit_of_measurement": "kWh"
+          }
+        }
+      }
+    },
+    {
+      "topic": "sensor.electricity_meter_power_consumption",
+      "payload": "0.412",
+      "data": {
+        "entity_id": "sensor.electricity_meter_power_consumption",
+        "old_state": null,
+        "new_state": {
+          "entity_id": "sensor.electricity_meter_power_consumption",
+          "state": "0.412",
+          "attributes": {
+            "unit_of_measurement": "kW"
+          }
+        }
+      }
+    },
+    {
+      "topic": "sensor.electricity_meter_power_production",
+      "payload": "0.0",
+      "data": {
+        "entity_id": "sensor.electricity_meter_power_production",
+        "old_state": null,
+        "new_state": {
+          "entity_id": "sensor.electricity_meter_power_production",
+          "state": "0.0",
+          "attributes": {
+            "unit_of_measurement": "kW"
+          }
+        }
+      }
+    },
+    {
+      "topic": "sensor.gas_meter_gas_consumption",
+      "payload": "1532.12",
+      "data": {
+        "entity_id": "sensor.gas_meter_gas_consumption",
+        "old_state": null,
+        "new_state": {
+          "entity_id": "sensor.gas_meter_gas_consumption",
+          "state": "1532.12",
+          "attributes": {
+            "unit_of_measurement": "m³"
+          }
+        }
+      }
+    },
+    {
+      "topic": "light.kitchen",
+      "payload": "on",
+      "data": {
+        "entity_id": "light.kitchen",
+        "old_state": null,
+        "new_state": {
+          "entity_id": "light.kitchen",
+          "state": "on",
+          "attributes": {}
+        }
+      }
+    }
+  ]
+}

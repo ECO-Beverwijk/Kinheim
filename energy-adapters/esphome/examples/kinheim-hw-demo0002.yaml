@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# Module file for Home Assistant's ESPHome Device Builder.
+# Copy to /config/esphome/ (next to the energy-adapters/ folder) and rename.
+# Secrets: Wi-Fi, MQTT and the HomeWizard address are entered on the module's web page.
+substitutions:
+  device_name: kinheim-hw-demo0002     # unique per module; also the MQTT client ID
+  kinheim_root: energy-adapters        # folder with the repository's esphome/ content
+  # board: esp32-c3-devkitm-1
+
+packages:
+  adapter: !include energy-adapters/adapters/homewizard-http-to-mqtt-kinheimv0.yaml

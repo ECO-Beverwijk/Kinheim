@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# ============================================================
+# p1-serial-reader · P1 port of the smart meter, read directly
+# ------------------------------------------------------------
+# The ESP32 is connected to the P1 port with an RJ12 cable (see the
+# adapter README for wiring). ESPHome's dsmr component receives the
+# telegrams and checks the CRC; only complete, undamaged telegrams reach
+# the code below.
+#
+# ALL knowledge about P1 / DSMR lives here and in kinheim.h. This file
+# only WRITES the contract globals (contract.yaml).
+#
+# Meter readings are read straight from the telegram text as double,
+# so no precision is lost (the dsmr sensors use float).
+# ============================================================
+
+substitutions:
+  # GPIO connected to P1 pin 5 (data). The P1 signal is inverted; the
+  # internal pull-up replaces the external resistor on most boards.
+  p1_rx_pin: GPIO7
+
+uart:
+  id: p1_uart
+  rx_pin:
+    number: ${p1_rx_pin}
+    inverted: true
+    mode:
+      input: true
+      pullup: true
+  baud_rate: 115200        # DSMR 4 and 5. Old DSMR 2.2/3.0 meters: 9600, 7E1
+  rx_buffer_size: 1700
+
+dsmr:
+  uart_id: p1_uart
+  crc_check: true          # damaged telegrams are dropped by the component
+  max_telegram_length: 1700
+
+text_sensor:
+  - platform: dsmr
+    telegram:
+      id: p1_telegram
+      internal: true       # the raw telegram is not shown or published
+      on_value:
+        - lambda: |-
+            // One valid telegram (every 1 s on DSMR 5, every 10 s on DSMR 4).
+            const std::string &t = x;
+
+            const double it1 = kh::obis(t, "1-0:1.8.1", "kWh");
+            const double it2 = kh::obis(t, "1-0:1.8.2", "kWh");
+            const double et1 = kh::obis(t, "1-0:2.8.1", "kWh");
+            const double et2 = kh::obis(t, "1-0:2.8.2", "kWh");
+
+            if (!kh::valid_reading(it1) || !kh::valid_reading(it2) ||
+                !kh::valid_reading(et1) || !kh::valid_reading(et2)) {
+              ESP_LOGW("p1", "Telegram without valid meter readings, skipped");
+              return;
+            }
+
+            // Meter readings must not decrease (meter replacement or fault):
+            // still used, but logged.
+            if (!std::isnan(id(mr_import_t1_kwh)) && it1 + it2 < id(mr_import_t1_kwh) + id(mr_import_t2_kwh)) {
+              ESP_LOGW("p1", "Import meter reading decreased");
+            }
+
+            // Write the contract.
+            id(mr_import_t1_kwh) = it1;
+            id(mr_import_t2_kwh) = it2;
+            id(mr_export_t1_kwh) = et1;
+            id(mr_export_t2_kwh) = et2;
+            id(mr_power_import_w) = kh::obis(t, "1-0:1.7.0", "W");   // kW -> W
+            id(mr_power_export_w) = kh::obis(t, "1-0:2.7.0", "W");
+            id(mr_gas_m3) = kh::gas_m3(t);
+            id(mr_source) = "p1-telegram";
+            id(mr_updated_ms) = millis();

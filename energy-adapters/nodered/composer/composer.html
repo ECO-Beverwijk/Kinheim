@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Energy adapters · Node-RED composer</title>
+<style>
+  :root { --ink:#1f2328; --quiet:#59636e; --line:#d1d9e0; --accent:#0969da; --bg:#f6f8fa; --ok:#1a7f37; --err:#cf222e; }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); margin: 0; background: #fff; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 32px 0 8px; }
+  h2 .n { display: inline-block; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--accent); color: #fff; text-align: center; line-height: 1.6em; font-size: .85em; margin-right: 8px; }
+  p { margin: 4px 0 12px; }
+  .lead, .note { color: var(--quiet); }
+  .note { font-size: .9rem; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+  .card { display: flex; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; cursor: pointer; background: #fff; }
+  .card:hover { border-color: var(--accent); }
+  .card input { margin-top: 4px; }
+  .card strong { display: block; }
+  .card span { color: var(--quiet); font-size: .9rem; }
+  .card.on { border-color: var(--accent); background: #ddf4ff40; box-shadow: 0 0 0 1px var(--accent) inset; }
+  fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 8px 16px 16px; margin: 12px 0; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label.f { display: block; margin-top: 10px; font-size: .9rem; }
+  label.f input { display: block; width: 100%; padding: 8px 10px; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; font-size: 1rem; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+  button { font-size: 1rem; padding: 10px 18px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  #summary { margin-top: 16px; padding: 12px 14px; border-radius: 8px; background: var(--bg); font-size: .9rem; }
+  #summary.err { background: #ffebe9; color: var(--err); }
+  #summary.ok { background: #dafbe1; color: var(--ok); }
+  ol.after li { margin: 4px 0; }
+  code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: .9em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Node-RED composer</h1>
+  <p class="lead">Pick your meter and where the readings go. You get one file with only the parts you need, ready to import into Node-RED.</p>
+
+  <h2><span class="n">1</span>How do you read your meter?</h2>
+  <div class="cards" id="readers"></div>
+
+  <h2><span class="n">2</span>Where do the readings go?</h2>
+  <div class="cards" id="writers"></div>
+
+  <h2><span class="n">3</span>Fill in now, or later on the settings page <span class="note">(optional)</span></h2>
+  <p class="note">Leave empty to fill in after importing, at <code>http://&lt;node-red&gt;:1880/energy-adapters</code>. Passwords are never entered here: only on that page.</p>
+  <div id="fields"></div>
+  <div class="row"><input type="checkbox" id="settings" checked><label for="settings">Include the settings page (recommended)</label></div>
+
+  <h2><span class="n">4</span>Get your file</h2>
+  <div class="actions">
+    <button class="primary" id="download">Download .json</button>
+    <button id="copy">Copy to clipboard</button>
+  </div>
+  <div id="summary" class="note">Select a meter to start.</div>
+
+  <h2>Then, in Node-RED</h2>
+  <ol class="after">
+    <li>Menu (☰) → <b>Import</b> → <i>select a file to import</i>, or paste from the clipboard → <b>Import</b>.</li>
+    <li>If Node-RED says some nodes already exist (you imported an adapter before): choose <b>Replace</b>.</li>
+    <li><b>Deploy</b>.</li>
+    <li>Open <code>http://&lt;node-red&gt;:1880/energy-adapters</code>, fill in the MQTT broker and anything still empty, <b>Save</b>.</li>
+  </ol>
+  <p class="note">Nothing is sent until a site ID is set. Built from the same sources as the ready-made downloads; everything happens in your browser.</p>
+</main>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+const FIELD_ENV = { deviceUrl: 'DEVICE_URL', siteId: 'SITE_ID', meterId: 'METER_ID' };
+const FIELD_LABEL = { deviceUrl: 'Device address', siteId: 'Site ID', meterId: 'Meter ID' };
+const FIELD_HINT = { deviceUrl: 'http://192.0.2.11', siteId: 'demo0001', meterId: 'mtr01' };
+const FIELD_CHECK = {
+  deviceUrl: v => /^https?:\/\/[^\s"'<>]+$/.test(v) || 'must start with http:// or https://',
+  siteId: v => /^[A-Za-z0-9_-]{1,32}$/.test(v) || 'letters, digits, - and _ only (max 32)',
+  meterId: v => /^[A-Za-z0-9_-]{1,32}$/.test(v) || 'letters, digits, - and _ only (max 32)',
+};
+
+const $ = id => document.getElementById(id);
+const clone = o => JSON.parse(JSON.stringify(o));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function card(group, key, title, text, checked) {
+  return `<label class="card${checked ? ' on' : ''}"><input type="checkbox" name="${group}" value="${esc(key)}"${checked ? ' checked' : ''}>` +
+         `<div><strong>${esc(title)}</strong><span>${esc(text)}</span></div></label>`;
+}
+
+$('readers').innerHTML = Object.entries(DATA.readers)
+  .map(([k, r]) => card('reader', k, r.title, r.description, false)).join('');
+$('writers').innerHTML = Object.entries(DATA.writers)
+  .map(([k, w]) => card('writer', k, w.title, k === 'kinheimv0' ? 'The ECO-Kinheim platform, as all current sites.' : 'The full reading as JSON, for new consumers.', w.default)).join('');
+
+const selected = group => [...document.querySelectorAll(`input[name=${group}]:checked`)].map(i => i.value);
+
+function renderFields() {
+  const keep = {};
+  document.querySelectorAll('#fields input').forEach(i => { keep[i.name] = i.value; });
+  $('fields').innerHTML = selected('reader').map(r => {
+    const R = DATA.readers[r];
+    return `<fieldset><legend>${esc(R.title)}</legend>` + R.fields.map(f =>
+      `<label class="f">${FIELD_LABEL[f]}<input name="${esc(r)}__${f}" placeholder="${FIELD_HINT[f]}" value="${esc(keep[`${r}__${f}`] || '')}" autocomplete="off"></label>`
+    ).join('') + `</fieldset>`;
+  }).join('');
+}
+
+function build() {
+  const readers = selected('reader');
+  const writers = selected('writer');
+  if (!readers.length) throw new Error('Select at least one meter (step 1).');
+  if (!writers.length) throw new Error('Select at least one destination (step 2).');
+
+  const nodes = [];
+  const seen = new Set();
+  const add = list => list.forEach(n => { if (!seen.has(n.id)) { seen.add(n.id); nodes.push(clone(n)); } });
+
+  for (const r of readers) {
+    const R = DATA.readers[r];
+    add(R.subflow);
+    const unused = Object.entries(R.writerInstances).filter(([k]) => !writers.includes(k)).map(([, id]) => id);
+    const used = Object.entries(R.writerInstances).filter(([k]) => writers.includes(k)).map(([, id]) => id);
+    const tab = clone(R.tab).filter(n => !unused.includes(n.id));
+    for (const n of tab) {
+      if (n.wires) n.wires = n.wires.map(out => out.filter(id => !unused.includes(id)));
+      if (used.includes(n.id)) { delete n.d; n.name = n.name.replace(' (disabled)', ''); }
+      if (n.id === R.readerInstance) {
+        for (const f of R.fields) {
+          const v = (document.querySelector(`#fields input[name="${r}__${f}"]`) || {}).value || '';
+          if (!v.trim()) continue;
+          const ok = FIELD_CHECK[f](v.trim());
+          if (ok !== true) throw new Error(`${R.title}: ${FIELD_LABEL[f]} ${ok}.`);
+          const e = n.env.find(x => x.name === FIELD_ENV[f]);
+          if (e) e.value = v.trim();
+        }
+      }
+    }
+    add(tab);
+  }
+  for (const w of writers) add(DATA.writers[w].subflow);
+  if ($('settings').checked) add(DATA.settings);
+  add(DATA.broker);
+  if (readers.some(r => DATA.readers[r].serial)) add(DATA.serial);
+  return { nodes, readers, writers };
+}
+
+function fileName(readers, writers) {
+  return readers.length === 1 && writers.length === 1 && writers[0] === 'kinheimv0'
+    ? `${readers[0]}.json` : 'energy-adapters-custom.json';
+}
+
+function refresh() {
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('on', c.querySelector('input').checked));
+  try {
+    const { nodes, readers, writers } = build();
+    const tabs = nodes.filter(n => n.type === 'tab').map(n => n.label);
+    $('summary').className = 'ok';
+    $('summary').textContent = `${nodes.length} nodes · tabs: ${tabs.join(', ')} · file: ${fileName(readers, writers)}`;
+    $('download').disabled = $('copy').disabled = false;
+  } catch (err) {
+    $('summary').className = 'err';
+    $('summary').textContent = err.message;
+    $('download').disabled = $('copy').disabled = true;
+  }
+}
+
+document.addEventListener('change', e => { if (e.target.name === 'reader') renderFields(); refresh(); });
+document.addEventListener('input', refresh);
+
+$('download').onclick = () => {
+  const { nodes, readers, writers } = build();
+  const blob = new Blob([JSON.stringify(nodes, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName(readers, writers);
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(build().nodes));
+    $('summary').className = 'ok';
+    $('summary').textContent = 'Copied. In Node-RED: Menu → Import → paste → Import.';
+  } catch (err) {
+    $('summary').className = 'err';
+    $('summary').textContent = 'Copy failed (' + err.message + '). Use Download instead.';
+  }
+};
+
+refresh();
+</script>
+</body>
+</html>

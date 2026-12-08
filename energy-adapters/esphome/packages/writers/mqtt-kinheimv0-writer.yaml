@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# ============================================================
+# mqtt-kinheimv0-writer · ECO-Kinheim production format over MQTT
+# ------------------------------------------------------------
+# Every interval boundary (:00, :05, ... with the default 5 minutes) this
+# writer takes ONE snapshot of the contract globals and publishes it in
+# exactly the format of the Node-RED adapters:
+#
+#   topic "energy", QoS 2, no retain
+#   {"site_id":"demo0001","meter_id":"mtr01","imp_low_kwh":3012.456,
+#    "imp_high_kwh":2789.111,"exp_low_kwh":512.7,"exp_high_kwh":1204.3,
+#    "timestamp":"1765190100000000000"}
+#
+# The writer knows ONLY the contract (contract.yaml). It does not know
+# whether the values came from a P1 cable or a HomeWizard.
+#
+# It sends nothing when:
+#   - the clock is not set yet (no SNTP),
+#   - a tariff value is unknown,
+#   - the latest reading is older than max_reading_age_s,
+#   - the MQTT connection is down,
+#   - the switch "Publish to ECO-Kinheim" is off.
+# ============================================================
+
+substitutions:
+  interval_minutes: "5"
+  max_reading_age_s: "60"
+  kinheim_topic: energy
+  kinheim_qos: "2"
+  jitter_min_ms: "1000"
+  jitter_max_ms: "5000"
+
+globals:
+  - id: kv0_last_boundary
+    type: uint32_t
+    initial_value: '0'
+  # Snapshot taken at the boundary; published after the jitter delay.
+  - id: kv0_epoch
+    type: uint32_t
+    initial_value: '0'
+  - id: kv0_values
+    type: std::array<double, 4>
+    initial_value: '{NAN, NAN, NAN, NAN}'
+
+switch:
+  - platform: template
+    id: kv0_enabled
+    name: "Publish to ECO-Kinheim (energy)"
+    icon: mdi:send
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server:
+      sorting_group_id: grp_settings
+      sorting_weight: 20
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          // Once per boundary, right after it passes.
+          const auto now = id(sntp_time).utcnow();
+          const uint32_t b = kh::new_boundary(now.is_valid() ? (uint32_t) now.timestamp : 0,
+                                              ${interval_minutes}, id(kv0_last_boundary));
+          if (b == 0) return;
+
+          if (!id(kv0_enabled).state) return;
+
+          const bool complete = kh::valid_reading(id(mr_import_t1_kwh)) && kh::valid_reading(id(mr_import_t2_kwh)) &&
+                                kh::valid_reading(id(mr_export_t1_kwh)) && kh::valid_reading(id(mr_export_t2_kwh));
+          if (!complete) {
+            id(kh_status).publish_state("Not sent: no complete reading yet");
+            return;
+          }
+          if (millis() - id(mr_updated_ms) > ${max_reading_age_s} * 1000UL) {
+            id(kh_status).publish_state("Not sent: latest reading is too old - check the meter connection");
+            return;
+          }
+          if (!id(mqtt_client).is_connected()) {
+            id(kh_status).publish_state("Not sent: MQTT not connected");
+            return;
+          }
+
+          // Freeze the snapshot now; publish after a random delay.
+          id(kv0_epoch) = b;
+          id(kv0_values) = {id(mr_import_t1_kwh), id(mr_import_t2_kwh), id(mr_export_t1_kwh), id(mr_export_t2_kwh)};
+          id(kv0_publish).execute();
+
+script:
+  - id: kv0_publish
+    mode: single
+    then:
+      # Jitter: all modules read at the same moment; spread their messages.
+      - delay: !lambda 'return ${jitter_min_ms} + random_uint32() % (${jitter_max_ms} - ${jitter_min_ms} + 1);'
+      - mqtt.publish_json:
+          topic: ${kinheim_topic}
+          qos: ${kinheim_qos}
+          retain: false
+          payload: |-
+            // Same field names and order as the Node-RED writer.
+            root["site_id"]      = id(set_site_id).state;
+            root["meter_id"]     = id(set_meter_id).state;
+            root["imp_low_kwh"]  = kh::round3(id(kv0_values)[0]);
+            root["imp_high_kwh"] = kh::round3(id(kv0_values)[1]);
+            root["exp_low_kwh"]  = kh::round3(id(kv0_values)[2]);
+            root["exp_high_kwh"] = kh::round3(id(kv0_values)[3]);
+            root["timestamp"]    = kh::epoch_ns_string(id(kv0_epoch));
+      - lambda: |-
+          const std::string t = ESPTime::from_epoch_local(id(kv0_epoch)).strftime("%H:%M");
+          id(kh_last_publish).publish_state("energy at " + t);
+          id(kh_status).publish_state("OK");

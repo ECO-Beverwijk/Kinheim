@@ -1,0 +1,21 @@
+**/__pycache__/
+*.backup
+*.egg-info/
+.node-red/
+.pytest_cache/
+.ruff_cache/
+esphome/.esphome/
+esphome/adapters/secrets.yaml
+esphome/secrets.yaml
+esphome/test/kinheim_test
+node_modules/
+python/.venv/
+python/deploy/docker/.env
+python/deploy/docker/adapter.yaml
+_site/
+# Node-RED runtime files (only at the top level of a Node-RED user directory)
+/settings.js
+/flows_cred.json
+**/.node-red/
+python/build/
+python/dist/

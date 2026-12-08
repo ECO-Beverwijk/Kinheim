@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# Adapter: homewizard-http-to-mqtt-kinheimv0 (Python)
+# HTTP dongle on the local network -> MQTT "energy" (ECO-Kinheim).
+# Everything here can also be set on the settings page (http://<pi>:8080); the page wins.
+# NO SECRETS IN THIS FILE: the MQTT password is entered on the page (or env MQTT_PASSWORD).
+
+adapter: homewizard-http-to-mqtt-kinheimv0
+
+site:
+  site_id: ""              # fill in here or on the page; nothing is sent while empty
+  meter_id: mtr01
+
+reader:
+  interval_min: 5
+  http:
+    address: ""            # empty = find the HomeWizard on the network automatically
+
+mqtt:
+  host: ""               # fill in here or on the settings page (ECO-Kinheim participants: see your welcome mail)
+  port: 8883
+  tls: true
+  username: ""
+  password_env: MQTT_PASSWORD
+
+writers:
+  - type: mqtt-kinheimv0
+    enabled: true
+  - type: mqtt-json
+    enabled: false
+
+web:
+  enabled: true
+  port: 8080
+  username: admin
+  password_env: WEB_PASSWORD

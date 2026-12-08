@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 Fred de Borst and contributors
+# See NOTICE.md for additional terms.
+# systemd unit for the Python energy adapters. One instance per adapter config:
+#
+#   sudo cp energy-adapter@.service /etc/systemd/system/
+#   sudo mkdir -p /etc/energy-adapters
+#   sudo cp ../../config/examples/kinheim.yaml /etc/energy-adapters/kinheim.yaml
+#   sudo install -m 600 /dev/null /etc/energy-adapters/kinheim.env      # then add: WEB_PASSWORD=...
+#   sudo systemctl enable --now energy-adapter@kinheim
+#   open http://<pi>:8080 and fill in the rest
+#
+# Settings from the page are stored in /var/lib/energy-adapters/<instance>/settings.json (mode 600).
+# Logs: journalctl -u energy-adapter@kinheim -f
+
+[Unit]
+Description=Energy adapter %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=energy
+Group=dialout
+EnvironmentFile=/etc/energy-adapters/%i.env
+ExecStart=/opt/energy-adapters/venv/bin/energy-adapter --config /etc/energy-adapters/%i.yaml
+# Settings page storage: /var/lib/energy-adapters/%i (passed as $STATE_DIRECTORY)
+StateDirectory=energy-adapters/%i
+StateDirectoryMode=0700
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "targets/kinheim-v0/schema.json",
+  "title": "ECO-Kinheim production message (kinheim-v0)",
+  "description": "Payload published on MQTT topic 'energy' (QoS 2, no retain). Field order: site_id, meter_id, imp_low_kwh, imp_high_kwh, exp_low_kwh, exp_high_kwh, timestamp.",
+  "type": "object",
+  "required": ["site_id", "meter_id", "imp_low_kwh", "imp_high_kwh", "exp_low_kwh", "exp_high_kwh", "timestamp"],
+  "properties": {
+    "site_id": { "type": "string", "minLength": 1, "description": "Site, e.g. demo0001." },
+    "meter_id": { "type": "string", "minLength": 1, "description": "Meter within the site, e.g. mtr01." },
+    "imp_low_kwh": { "type": "number", "minimum": 0, "description": "Import meter reading, tariff 1 (low/off-peak), 3 decimals." },
+    "imp_high_kwh": { "type": "number", "minimum": 0, "description": "Import meter reading, tariff 2 (normal/peak), 3 decimals." },
+    "exp_low_kwh": { "type": "number", "minimum": 0, "description": "Export meter reading, tariff 1, 3 decimals." },
+    "exp_high_kwh": { "type": "number", "minimum": 0, "description": "Export meter reading, tariff 2, 3 decimals." },
+    "timestamp": { "type": "string", "pattern": "^[0-9]{19}$", "description": "Moment of the reading in nanoseconds since 1970 (UTC), as a 19-digit string." }
+  },
+  "additionalProperties": false
+}
